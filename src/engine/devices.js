@@ -11,7 +11,8 @@ export function diodeParams(el) {
 export function diode(v, { is, n }, gmin) {
   const nvt = n * VT;
   // Past this point the exponential is continued as a straight line, to avoid overflow.
-  const vmax = 80 * nvt;
+  // A tiny Is pushes the knee higher, so the limit has to move up with it.
+  const vmax = nvt * Math.min(700, Math.max(80, Math.log(1 / is) + 10));
   const e = Math.exp(Math.min(v, vmax) / nvt);
   let i = is * (e - 1);
   const g = (is * e) / nvt;

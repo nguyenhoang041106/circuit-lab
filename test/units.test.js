@@ -11,6 +11,13 @@ test('parses engineering notation the way it is written on parts', () => {
   }
 });
 
+test('accepts a unit written in either case, and R for ohms', () => {
+  const cases = { '100R': 100, '10uf': 1e-5, '100nf': 1e-7, '10mh': 0.01, '1khz': 1000, '5v': 5, '2a': 2, '4k7': 4700, '5f': 5e-15 };
+  for (const [text, expected] of Object.entries(cases)) {
+    assert.ok(Math.abs(parseValue(text) - expected) <= Math.abs(expected) * 1e-12, `${text} -> ${parseValue(text)}`);
+  }
+});
+
 test('refuses text that is not a number', () => {
   for (const text of ['', 'abc', 'k', '1..2', '1k2k', '10 x', 'Infinity', 'NaN', '1e999']) {
     assert.ok(Number.isNaN(parseValue(text)), `${JSON.stringify(text)} -> ${parseValue(text)}`);

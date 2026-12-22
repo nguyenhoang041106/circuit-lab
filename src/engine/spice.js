@@ -12,7 +12,8 @@ export function toSpice(elements) {
   compile(elements);
   const nodeNames = new Map([['0', '0']]);
   const elementNames = new Map();
-  const taken = new Set(['0']);
+  // ngspice reads "gnd" as another name for ground.
+  const taken = new Set(['0', 'gnd']);
   // SPICE ignores case and dislikes punctuation, so names are cleaned and kept unique.
   const unique = (wanted) => {
     const base = wanted.toLowerCase().replace(/[^a-z0-9_]/g, '_') || 'n';

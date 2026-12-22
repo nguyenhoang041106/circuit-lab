@@ -84,11 +84,11 @@ export function checkVoltageLoops(circuit, types) {
 }
 
 /** Nodes with no path to ground through anything that conducts direct current. */
-export function floatingNodes(circuit) {
+export function floatingNodes(circuit, { capacitorsConduct = false } = {}) {
   const set = unionFind();
   set.find(GROUND);
   for (const el of circuit.elements) {
-    if (el.type === 'R' || el.type === 'L' || el.type === 'V' || el.type === 'D') set.join(el.nodes[0], el.nodes[1]);
+    if (el.type === 'R' || el.type === 'L' || el.type === 'V' || el.type === 'D' || (capacitorsConduct && el.type === 'C')) set.join(el.nodes[0], el.nodes[1]);
     if (el.type === 'OPAMP') set.join(el.nodes[2], GROUND);
     if (el.type === 'Q') { set.join(el.nodes[0], el.nodes[1]); set.join(el.nodes[1], el.nodes[2]); }
   }

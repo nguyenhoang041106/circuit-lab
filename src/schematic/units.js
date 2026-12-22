@@ -1,7 +1,7 @@
 /** Engineering notation as it is written on parts: 4.7k, 4k7, 100nF, 1M, 2R2. */
 const SCALE = { f: 1e-15, p: 1e-12, n: 1e-9, u: 1e-6, 'µ': 1e-6, 'μ': 1e-6, m: 1e-3, k: 1e3, K: 1e3, meg: 1e6, M: 1e6, G: 1e9, T: 1e12, R: 1, '': 1 };
 // Unit words that may follow the number; they carry no information here.
-const UNIT = '(?:F|H|V|A|Ω|[Oo]hms?|Hz|s)?';
+const UNIT = '(?:[FfHhVvAaSsRr]|Ω|[Oo]hms?|[Hh][Zz])?';
 
 export function parseValue(text) {
   const s = String(text).trim();

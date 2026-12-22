@@ -45,6 +45,8 @@ export function nextName(schematic, type) {
 
 export const NAME_PATTERN = /^[A-Za-z0-9_+\-]{1,16}$/;
 
+const CHOICES = { wave: ['dc', 'sine', 'pulse', 'step'], polarity: ['npn', 'pnp'] };
+
 export const serialize = (schematic) => JSON.stringify(schematic);
 
 /** Reads a saved drawing. Files and share links are untrusted, so every field is checked. */
@@ -57,7 +59,8 @@ export function deserialize(text) {
   const names = new Set();
   const parts = data.parts.map((p) => {
     if (!p || !Object.hasOwn(PART_TYPES, p.type)) fail('unknown part');
-    if (typeof p.name !== 'string' || !NAME_PATTERN.test(p.name)) fail('bad part name');
+    // "0" is ground: a probe or part may not take it.
+    if (typeof p.name !== 'string' || !NAME_PATTERN.test(p.name) || p.name === '0') fail('bad part name');
     // Probes may share a name on purpose: that joins their nets.
     if (p.type !== 'P') {
       if (names.has(p.name)) fail('two parts with one name');
@@ -66,6 +69,7 @@ export function deserialize(text) {
     const props = {};
     for (const [key, value] of Object.entries(p.props ?? {})) {
       if (!/^[A-Za-z0-9]{1,16}$/.test(key) || typeof value !== 'string' || value.length > 32) fail('bad setting');
+      if (Object.hasOwn(CHOICES, key) && !CHOICES[key].includes(value)) fail('bad setting');
       props[key] = value;
     }
     return { type: p.type, name: p.name, x: coordinate(p.x), y: coordinate(p.y), rot: [0, 1, 2, 3].includes(p.rot) ? p.rot : 0, mirror: p.mirror === true, props };

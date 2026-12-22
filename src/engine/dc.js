@@ -47,8 +47,8 @@ export function operatingPoint(circuit, context = {}, guess) {
   throw new SimulationError('No DC solution was found. Check for op-amps with positive feedback or sources that fight each other.');
 }
 
-export function floatingWarnings(circuit) {
-  const floating = floatingNodes(circuit);
+export function floatingWarnings(circuit, options) {
+  const floating = floatingNodes(circuit, options);
   return floating.length
     ? [`No DC path to ground from node ${floating.join(', ')}. Its voltage is set by a 1 pS leak and may not mean anything.`]
     : [];

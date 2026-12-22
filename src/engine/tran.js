@@ -179,7 +179,12 @@ export function solveTransient(elements, options) {
     deviceState = initialDeviceState(circuit);
     const solved = newton(circuit, { time: 0, reactive: companion(memory, instant, true) }, { state: deviceState });
     if (!solved) throw new SimulationError('No consistent starting point was found.');
-    x = solved.x;
+    memory = advance(circuit, memory, solved.x, instant, true);
+    // A capacitor across a source charges in that first instant, as an impulse.
+    // A second instant gives the finite currents that follow it.
+    const settled = newton(circuit, { time: instant, reactive: companion(memory, instant, true) }, { state: deviceState, start: solved.x });
+    if (!settled) throw new SimulationError('No consistent starting point was found.');
+    x = settled.x;
     memory = advance(circuit, memory, x, instant, true);
   }
 
@@ -265,5 +270,5 @@ export function solveTransient(elements, options) {
     }
     if (t.length > maxPoints) throw new SimulationError(`This run needs more than ${maxPoints} points. Use a shorter stop time.`);
   }
-  return { t, v, i, warnings: start === 'op' ? floatingWarnings(circuit) : [], rejected };
+  return { t, v, i, warnings: floatingWarnings(circuit, { capacitorsConduct: start === 'zero' }), rejected };
 }
