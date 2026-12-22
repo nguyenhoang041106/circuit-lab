@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { moveParts, rotatePart, mirrorPart, transformPart, insertPart, connectionsChanged } from '../src/schematic/edit.js';
-import { extractNetlist } from '../src/schematic/netlist.js';
+import { extractNetlist, onSegment } from '../src/schematic/netlist.js';
+import { pinsOf } from '../src/schematic/model.js';
 import { EXAMPLES } from '../src/schematic/examples.js';
 
 const part = (type, name, x, y, rot = 0, props = {}) => ({ type, name, x, y, rot, mirror: false, props });
@@ -140,4 +141,25 @@ test('a part dropped where something joins between its pins cuts nothing off', (
   }
   assert.equal(extractNetlist(insertPart(rails([wire(0, 0, 14, 0)], [part('P', 'mid', 8, 0)]), part('R', 'R9', 7, 0, 0, { value: '1k' })))
     .nodeAt(8, 0), 'mid');
+});
+
+/** Wire ends that lead nowhere: no pin there and no other wire. */
+const looseEnds = ({ parts, wires }) => {
+  const pins = new Set(extractNetlist({ parts, wires }) && parts.flatMap(pinsOf).map(String));
+  return wires.flatMap((w) => [[w.x1, w.y1], [w.x2, w.y2]].filter(([x, y]) => !pins.has(`${x},${y}`)
+    && !wires.some((o) => o !== w && onSegmentOrEnd([x, y], o))));
+};
+const onSegmentOrEnd = (p, w) => onSegment(p, w) || `${p}` === `${w.x1},${w.y1}` || `${p}` === `${w.x2},${w.y2}`;
+
+test('turning a part leaves no wire leading nowhere', () => {
+  const after = transformPart(divider(), 1, { dx: 1, turns: 3 });
+  assert.deepEqual(looseEnds(after), []);
+  assert.deepEqual(groups(after), groups(divider()));
+});
+
+test('sliding a ground along its wire adds no second wire on top of it', () => {
+  const after = moveParts(divider(), [3], 1, 0);
+  const length = (wires) => wires.reduce((sum, w) => sum + Math.abs(w.x2 - w.x1) + Math.abs(w.y2 - w.y1), 0);
+  assert.equal(length(after.wires), length(divider().wires));
+  assert.deepEqual(groups(after), groups(divider()));
 });

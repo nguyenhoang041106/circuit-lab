@@ -106,7 +106,31 @@ function changeParts(schematic, indices, change) {
 
   const context = { schematic, chosen, netAt, moves, wires, landed, obstacles, parts };
   const attempt = rewire(context, false) ?? rewire(context, true) ?? redrawNets(context) ?? rewire(context, false, true);
-  return { parts, wires: tidyWires(attempt.map(({ net, ...w }) => w)) };
+  return { parts, wires: dropStubs(schematic, parts, tidyWires(attempt.map(({ net, ...w }) => w))) };
+}
+
+const touches = (point, w) => onSegment(point, w) || ends(w).some((p) => key(p) === key(point));
+
+/** Wire ends with no pin and no other wire there. */
+function looseEnds(parts, wires) {
+  const pins = new Set(parts.flatMap((p) => pinsOf(p).map(key)));
+  return wires.map((w) => ends(w).filter((p) => !pins.has(key(p)) && !wires.some((o) => o !== w && touches(p, o))));
+}
+
+/**
+ * Removes the pieces of wire a change left leading nowhere. Ends that were
+ * already loose are the user's own and stay, as does any wire that something
+ * joins part of the way along.
+ */
+function dropStubs(before, parts, wires) {
+  const own = new Set(looseEnds(before.parts, before.wires).flat().map(key));
+  const joinedAlong = (w, others) => [...parts.flatMap(pinsOf), ...others.flatMap(ends)].some((p) => onSegment(p, w));
+  for (let kept = wires; ;) {
+    const loose = looseEnds(parts, kept);
+    const dead = kept.findIndex((w, i) => loose[i].some((p) => !own.has(key(p))) && !joinedAlong(w, kept.filter((o) => o !== w)));
+    if (dead < 0) return kept;
+    kept = kept.filter((_, i) => i !== dead);
+  }
 }
 
 /** Follows wire segments from a moved pin through plain corners, so that they can be redrawn as one. */
@@ -168,6 +192,8 @@ function rewire({ schematic, chosen, netAt, moves, wires, landed, obstacles: pin
   const gone = new Set([...landed].map((i) => key(pinsOf(schematic.parts[i])[0])));
   for (const { from, to, marker } of stubs) {
     if (marker && gone.has(key(from))) continue;
+    // A ground or probe slid along its own wire is already connected.
+    if (marker && kept.some((w) => w.net === netAt(from) && touches(to, w))) continue;
     links.push({ a: from, b: to, net: netAt(from), horizontalFirst: true });
   }
 
