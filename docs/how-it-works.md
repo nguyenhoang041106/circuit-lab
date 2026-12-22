@@ -69,7 +69,7 @@ Output = gain × (V+ - V-), delayed by one low-pass pole set by the gain-bandwid
 - The matrix is dense, so the time per solve grows with the cube of the circuit size. That is fine for hand-drawn circuits and wrong for thousands of nodes.
 - Very fast edges with very long runs are refused after 200,000 points.
 - Extreme values lose accuracy. Every node has a 1 pS leak to ground, which shows in resistances above about 1 GΩ, and vanishingly small resistances are lost to rounding.
-- A perfectly symmetric circuit, such as a two-transistor latch, can stay at its balance point. A real one would fall to one side.
+- A perfectly symmetric circuit, such as a two-transistor latch or a square-and-triangle-wave generator, can sit still at its balance point for ever. A real one is pushed off it by noise and offsets. Give a capacitor a small initial voltage to start it.
 - A pin placed directly on another wire connects to it. The editor says so when a move changes which pins are connected.
 - After many moves the automatic wiring can be untidy, for example running across a symbol. The connections stay right; redraw the wire if it reads badly.
 
