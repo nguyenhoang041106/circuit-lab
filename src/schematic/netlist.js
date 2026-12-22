@@ -12,10 +12,10 @@ export function onSegment([px, py], { x1, y1, x2, y2 }) {
 }
 
 /**
- * Works out which pins are electrically the same point.
- * Returns { elements, probes, warnings, nodeAt(x, y) }.
+ * The purely electrical part of a drawing: which pin and wire-end points are
+ * joined, by wires, by touching, or by sharing ground or a probe name.
  */
-export function extractNetlist({ parts, wires }) {
+export function joinNets({ parts, wires }) {
   const parent = new Map();
   const find = (a) => {
     if (!parent.has(a)) parent.set(a, a);
@@ -54,16 +54,26 @@ export function extractNetlist({ parts, wires }) {
     }
   }
 
-  const names = new Map(); // net root -> node name
   const grounds = parts.filter((p) => p.type === 'GND');
-  for (const g of grounds) join(key(...pinsOf(g)[0]), grounds.length ? key(...pinsOf(grounds[0])[0]) : '');
-  const probes = parts.filter((p) => p.type === 'P');
+  for (const g of grounds) join(key(...pinsOf(g)[0]), key(...pinsOf(grounds[0])[0]));
   const firstOfName = new Map();
-  for (const probe of probes) {
+  for (const probe of parts) {
+    if (probe.type !== 'P') continue;
     const k = key(...pinsOf(probe)[0]);
     if (firstOfName.has(probe.name)) join(k, firstOfName.get(probe.name));
     else firstOfName.set(probe.name, k);
   }
+  return { find, points, pinCount, wireEnds, touched, grounds, firstOfName };
+}
+
+/**
+ * Works out which pins are electrically the same point.
+ * Returns { elements, probes, warnings, nodeAt(x, y) }.
+ */
+export function extractNetlist({ parts, wires }) {
+  const { find, points, pinCount, wireEnds, touched, grounds, firstOfName } = joinNets({ parts, wires });
+
+  const names = new Map(); // net root -> node name
   if (grounds.length) names.set(find(key(...pinsOf(grounds[0])[0])), '0');
   const probeNames = [];
   for (const [name, k] of firstOfName) {
@@ -82,7 +92,7 @@ export function extractNetlist({ parts, wires }) {
     names.set(root, `n${next}`);
     used.add(`n${next}`);
   }
-  const nodeAt = (x, y) => (parent.has(key(x, y)) ? names.get(find(key(x, y))) : undefined);
+  const nodeAt = (x, y) => (points.has(key(x, y)) ? names.get(find(key(x, y))) : undefined);
 
   const warnings = [];
   const elements = [];
@@ -98,6 +108,9 @@ export function extractNetlist({ parts, wires }) {
       return !wireEnds.has(k) && !touched.has(k) && pinCount.get(k) === 1 && netPins.get(nodeAt(...pin)) === 1;
     });
     if (loose) warnings.push(`${part.name} has a pin that is not connected to anything.`);
+    else if (pins.every((pin) => nodeAt(...pin) === nodeAt(...pins[0]))) {
+      warnings.push(`${part.name} is shorted: all its pins are connected to the same point.`);
+    }
     elements.push(toElement(part, pins.map((pin) => nodeAt(...pin))));
   }
   return { elements, probes: [...new Set(probeNames)], warnings, nodeAt };

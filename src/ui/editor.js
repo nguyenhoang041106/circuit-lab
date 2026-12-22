@@ -2,7 +2,7 @@
 import { s } from './dom.js';
 import { drawPart } from './symbols.js';
 import { PART_TYPES, pinsOf, nextName, turn } from '../schematic/model.js';
-import { routeWire, moveParts, rotatePart, mirrorPart, removeAt, tidyWires } from '../schematic/edit.js';
+import { routeWire, moveParts, transformPart, insertPart, connectionsChanged, removeAt, tidyWires } from '../schematic/edit.js';
 import { onSegment } from '../schematic/netlist.js';
 
 const UNIT = 12; // screen pixels per grid unit at zoom 1
@@ -64,6 +64,7 @@ export class Editor {
   }
 
   commit(next) {
+    this.hint(); // clears any warning about the previous edit
     this.remember();
     this.schematic = next;
     this.wantsFit = false;
@@ -120,16 +121,36 @@ export class Editor {
 
   // ---------------------------------------------------------------- actions
 
-  rotate() {
+  rotate() { this.transform({ turns: 1 }); }
+
+  mirror() { this.transform({ flip: true }); }
+
+  nudge(dx, dy) { this.transform({ dx, dy }); }
+
+  /**
+   * Turns, flips or moves the selected part. A run of these is applied to the
+   * drawing as it was before the run, so passing over other pins on the way
+   * joins nothing.
+   */
+  transform({ dx = 0, dy = 0, turns = 0, flip = false }) {
     if (this.selection?.kind !== 'part') return;
-    this.commit(rotatePart(this.schematic, this.selection.index));
+    const { index } = this.selection;
+    const run = this.series;
+    const continuing = run?.result === this.schematic && run.index === index;
+    const origin = continuing ? run.origin : this.schematic;
+    const before = continuing ? run.total : { dx: 0, dy: 0, turns: 0, flip: false };
+    const total = { dx: before.dx + dx, dy: before.dy + dy, turns: (before.turns + turns) % 4, flip: before.flip !== flip };
+    const result = transformPart(origin, index, total);
+    this.series = { index, origin, total, result };
+    this.commit(result);
+    this.warnIfRejoined(origin, result, index);
     this.onSelect(this.selection);
   }
 
-  mirror() {
-    if (this.selection?.kind !== 'part') return;
-    this.commit(mirrorPart(this.schematic, this.selection.index));
-    this.onSelect(this.selection);
+  /** Says so when a move could not keep the connections as they were. */
+  warnIfRejoined(before, after, index) {
+    const marker = after.parts[index].type === 'P' || after.parts[index].type === 'GND';
+    if (!marker && connectionsChanged(before, after)) this.onHint('That changed which pins are connected. Undo if you did not mean it.');
   }
 
   remove() {
@@ -138,11 +159,6 @@ export class Editor {
     this.selection = null;
     this.commit(next);
     this.onSelect(null);
-  }
-
-  nudge(dx, dy) {
-    if (this.selection?.kind !== 'part') return;
-    this.commit(moveParts(this.schematic, [this.selection.index], dx, dy));
   }
 
   /** Replaces the settings or name of the selected part. */
@@ -155,7 +171,7 @@ export class Editor {
   place(type, [x, y]) {
     const rot = type === 'V' || type === 'I' ? 1 : 0;
     const part = { type, name: nextName(this.schematic, type), x, y, rot, mirror: false, props: { ...PART_TYPES[type].defaults } };
-    this.commit({ parts: [...this.schematic.parts, part], wires: this.schematic.wires });
+    this.commit(insertPart(this.schematic, part));
     this.onTool?.('select');
     this.select({ kind: 'part', index: this.schematic.parts.length - 1 });
   }
@@ -341,6 +357,7 @@ export class Editor {
       const moved = this.schematic;
       this.schematic = g.original;
       this.commit(moved);
+      this.warnIfRejoined(g.original, moved, g.index);
     } else if (g.kind === 'pan' && !g.moved) this.select(null);
     if (event.pointerType === 'touch') this.cursor = null;
     this.render();

@@ -286,11 +286,13 @@ $('share').addEventListener('click', async () => {
   }
 });
 
+/** Opens the drawing in the address, keeping the current one one Undo away. */
 function fromLink() {
   if (!location.hash.startsWith('#c=')) return false;
   try {
-    open(deserialize(fromBase64(location.hash.slice(3))), null);
+    open(deserialize(fromBase64(location.hash.slice(3))), null, { keepHistory: true });
     history.replaceState(null, '', location.pathname);
+    say('Opened the shared drawing. Undo brings back the one you had.');
     return true;
   } catch (error) {
     say(`That link could not be read. ${error.message}`, true);
@@ -331,25 +333,25 @@ document.addEventListener('keydown', (event) => {
 // ------------------------------------------------------------------ start
 
 results.clear('Run an analysis to see results here.');
-if (!fromLink()) {
-  let saved = null;
-  try { saved = localStorage.getItem(STORE); } catch { /* storage may be unavailable */ }
-  let restored = false;
-  if (saved) {
-    try {
-      const drawing = deserialize(saved);
-      if (drawing.parts.length) { open(drawing, null); restored = true; }
-    } catch { /* an old or damaged copy is ignored */ }
-  }
-  if (!restored) {
-    const first = EXAMPLES.find((e) => e.id === 'rc-lowpass');
-    open(structuredClone(first.schematic), first.analysis);
-    $('examples').value = first.id;
-    live = true;
-    run();
-    say(first.about);
-  }
+let saved = null;
+try { saved = localStorage.getItem(STORE); } catch { /* storage may be unavailable */ }
+let restored = false;
+if (saved) {
+  try {
+    const drawing = deserialize(saved);
+    if (drawing.parts.length) { open(drawing, null); restored = true; }
+  } catch { /* an old or damaged copy is ignored */ }
 }
+// A shared link is applied on top of the saved drawing, never instead of it.
+if (!restored && !location.hash.startsWith('#c=')) {
+  const first = EXAMPLES.find((e) => e.id === 'rc-lowpass');
+  open(structuredClone(first.schematic), first.analysis);
+  $('examples').value = first.id;
+  live = true;
+  run();
+  say(first.about);
+}
+fromLink();
 window.addEventListener('hashchange', fromLink);
 
 // Used by the browser tests to aim at grid points.

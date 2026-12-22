@@ -389,6 +389,56 @@ await check('dark mode draws the schematic and plots', { ...desktop, colorScheme
   if (shots) await page.screenshot({ path: join(shots, 'dark-bridge.png') });
 });
 
+await check('R rotates a wired resistor without shorting it, four times round', desktop, async (page) => {
+  await page.selectOption('#examples', 'divider');
+  await click(page, [5, 0]);
+  for (let turn = 1; turn <= 4; turn++) {
+    await page.keyboard.press('r');
+    await page.waitForTimeout(400);
+    assert.match(await resultsText(page), /out\s+7\.5 V/, `after ${turn} turns`);
+  }
+});
+
+await check('arrow keys can carry a part across others and back without joining anything', desktop, async (page) => {
+  await page.selectOption('#examples', 'divider');
+  const before = await elements(page);
+  await click(page, [5, 0]);
+  await page.focus('#canvas');
+  for (let k = 0; k < 6; k++) await page.keyboard.press('ArrowRight');
+  for (let k = 0; k < 6; k++) await page.keyboard.press('ArrowLeft');
+  assert.deepEqual(await elements(page), before);
+});
+
+await check('a resistor placed on a wire goes into the circuit in series', desktop, async (page) => {
+  await drawDivider(page);
+  await tool(page, 'R'); await click(page, [5, 6]); // across the bottom wire
+  await run(page, 'dc');
+  assert.match(await resultsText(page), /out\s+6 V/);
+  assert.doesNotMatch(await page.locator('#message').innerText(), /shorted/);
+});
+
+await check('opening a shared link keeps the previous drawing one Undo away', desktop, async (page) => {
+  await page.selectOption('#examples', 'divider');
+  const link = await page.evaluate(() => `${location.origin}${location.pathname}#c=${btoa(JSON.stringify({ parts: [], wires: [] }))}`);
+  await page.selectOption('#examples', 'bridge');
+  const mine = await elements(page).catch(() => []);
+  await page.goto('about:blank');
+  await page.goto(link);
+  await page.waitForFunction(() => window.circuitLab && window.circuitLab.editor.schematic.parts.length === 0);
+  await page.click('#undo');
+  assert.deepEqual(await elements(page), mine);
+});
+
+await check('a bad link says so and leaves the saved drawing alone', desktop, async (page) => {
+  await page.selectOption('#examples', 'bridge');
+  const mine = await elements(page);
+  await page.goto('about:blank');
+  await page.goto(`${base}#c=garbage`);
+  await page.waitForFunction(() => window.circuitLab);
+  assert.match(await page.locator('#message').innerText(), /link could not be read/);
+  assert.deepEqual(await elements(page), mine);
+});
+
 await browser.close();
 server.close();
 console.log(`\n${passed} passed, ${failed} failed`);
