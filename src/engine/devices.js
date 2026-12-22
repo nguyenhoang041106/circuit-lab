@@ -40,31 +40,32 @@ export function opampParams(el) {
   const gbw = el.gbw ?? 1e6;
   return {
     gain,
+    vpos,
+    vneg,
     mid: (vpos + vneg) / 2,
-    half: (vpos - vneg) / 2,
     // Time constant of the single pole; zero means unlimited bandwidth.
     tau: gbw > 0 ? gain / (2 * Math.PI * gbw) : 0,
   };
 }
 
-/** Output target and slope of an op-amp with differential input vd. */
-export function opamp(vd, { gain, mid, half }) {
-  const u = (gain * vd) / half;
-  const t = Math.tanh(u);
-  return { f: mid + half * t, g: gain * (1 - t * t) };
+/** The pole term at DC: no history, so the output simply equals the amplified input. */
+export const NO_POLE = { factor: 1, rhs: 0 };
+
+/**
+ * Which part of its range the op-amp is in for differential input vd:
+ * +1 at the upper rail, -1 at the lower rail, 0 amplifying.
+ * The output solves factor * v = mid + gain * vd + rhs, then is clipped to the rails.
+ */
+export function opampRegion(vd, { gain, mid, vpos, vneg }, { factor, rhs }) {
+  const target = (mid + gain * vd + rhs) / factor;
+  return target > vpos ? 1 : target < vneg ? -1 : 0;
 }
 
-/** Keeps the tanh argument from jumping across the whole curve in one iteration. */
-export function limitOpamp(vdNew, vdOld, { gain, half }) {
-  const uNew = (gain * vdNew) / half;
-  const uOld = (gain * vdOld) / half;
-  const clip = (u) => Math.max(-20, Math.min(20, u));
-  const a = clip(uOld);
-  // Beyond |u| = 20 the curve is flat, so moving within that region changes nothing.
-  if (Math.abs(clip(uNew) - a) <= 3) return vdNew;
-  let next;
-  // Crossing from one saturated side to the other goes through the linear region first.
-  if (Math.abs(a) > 3 && Math.sign(uNew) !== Math.sign(a)) next = 0;
-  else next = a + Math.max(-3, Math.min(3, clip(uNew) - a));
-  return (next * half) / gain;
+/**
+ * A jump from one rail straight to the other is replaced by the point in the
+ * middle of the amplifying region, so Newton cannot bounce between the rails.
+ */
+export function limitOpamp(vdNew, vdOld, params, pole) {
+  if (opampRegion(vdNew, params, pole) * opampRegion(vdOld, params, pole) >= 0) return vdNew;
+  return (params.mid * (pole.factor - 1) - pole.rhs) / params.gain;
 }

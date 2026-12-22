@@ -1,5 +1,5 @@
 import { solveReal } from './linalg.js';
-import { diode, diodeParams, limitJunction, opamp, opampParams, limitOpamp, GMIN } from './devices.js';
+import { diode, diodeParams, limitJunction, opampParams, opampRegion, limitOpamp, NO_POLE, GMIN } from './devices.js';
 import { valueAt } from './waveforms.js';
 
 const RELTOL = 1e-6;
@@ -77,14 +77,20 @@ export function assemble(circuit, context, state) {
         const out = circuit.row(el.nodes[2]);
         const params = opampParams(el);
         params.gain = Math.min(params.gain, gainCap);
-        const vd = state.get(el.name);
-        const { f, g } = opamp(vd, params);
-        // Row k: (1 + tau*a0) v_out - g (v+ - v-) = f - g*vd - tau*history
-        const pole = reactive?.opampPole(el, params) ?? { factor: 1, rhs: 0 };
-        if (out >= 0) { A[out * n + k] += 1; A[k * n + out] += pole.factor; }
-        if (a >= 0) A[k * n + a] -= g;
-        if (b >= 0) A[k * n + b] += g;
-        z[k] += sourceScale * (f - g * vd) + pole.rhs;
+        const pole = reactive?.opampPole(el, params) ?? NO_POLE;
+        const region = opampRegion(state.get(el.name), params, pole);
+        if (out >= 0) A[out * n + k] += 1;
+        if (region !== 0) {
+          // Saturated: the output is held at a rail, whatever the inputs do.
+          if (out >= 0) A[k * n + out] += 1;
+          z[k] += sourceScale * (region > 0 ? params.vpos : params.vneg);
+        } else {
+          // Row k: factor * v_out - gain * (v+ - v-) = mid + history
+          if (out >= 0) A[k * n + out] += pole.factor;
+          if (a >= 0) A[k * n + a] -= params.gain;
+          if (b >= 0) A[k * n + b] += params.gain;
+          z[k] += sourceScale * params.mid + pole.rhs;
+        }
         break;
       }
     }
@@ -99,7 +105,7 @@ export function initialDeviceState(circuit) {
 }
 
 /** Moves each device's linearisation point toward the new solution. Returns true if any was held back. */
-function limitDevices(circuit, x, state, gainCap) {
+function limitDevices(circuit, x, state, { gainCap = Infinity, reactive }) {
   let limited = false;
   for (const el of circuit.elements) {
     if (el.type !== 'D' && el.type !== 'OPAMP') continue;
@@ -112,8 +118,10 @@ function limitDevices(circuit, x, state, gainCap) {
     } else {
       const params = opampParams(el);
       params.gain = Math.min(params.gain, gainCap);
-      next = limitOpamp(wanted, old, params);
-      if (next !== wanted) limited = true;
+      const pole = reactive?.opampPole(el, params) ?? NO_POLE;
+      next = limitOpamp(wanted, old, params, pole);
+      // A change of region means the equations just solved were not the right ones.
+      if (opampRegion(next, params, pole) !== opampRegion(old, params, pole)) limited = true;
     }
     state.set(el.name, next);
   }
@@ -133,7 +141,7 @@ export function newton(circuit, context, { state, start, maxIterations = 150 }) 
     const next = solveReal(A, z, n);
     if (!next) return null;
     if (!nonlinear) return { x: next, iterations: 1 };
-    const limited = limitDevices(circuit, next, state, context.gainCap ?? Infinity);
+    const limited = limitDevices(circuit, next, state, context);
     let settled = !limited && x !== undefined;
     for (let k = 0; settled && k < n; k++) {
       const floor = k < circuit.nodeNames.length ? VNTOL : ABSTOL;

@@ -1,0 +1,233 @@
+import { compile, checkVoltageLoops } from './circuit.js';
+import { newton, initialDeviceState, addConductance, addCurrent, voltage } from './newton.js';
+import { operatingPoint, floatingWarnings } from './dc.js';
+import { elementCurrents } from './results.js';
+import { opampParams } from './devices.js';
+import { nextBreakpoint } from './waveforms.js';
+import { SimulationError } from './errors.js';
+
+const RELTOL = 5e-6;
+const VOLT_TOL = 1e-6;
+const AMP_TOL = 1e-9;
+
+/**
+ * Companion models: over one step of length h, a capacitor or inductor is
+ * replaced by a resistance and a source that depend on the previous point.
+ * `euler` picks backward Euler (first steps and after corners); otherwise
+ * trapezoidal.
+ */
+function companion(memory, h, euler) {
+  const k = euler ? 1 / h : 2 / h;
+  return {
+    capacitor(A, z, n, a, b, el) {
+      const past = memory.get(el.name);
+      const g = k * el.value;
+      addConductance(A, n, a, b, g);
+      addCurrent(z, a, b, -(g * past.v) - (euler ? 0 : past.i));
+    },
+    inductor(A, z, n, row, el) {
+      const past = memory.get(el.name);
+      const r = k * el.value;
+      A[row * n + row] -= r;
+      z[row] += -(r * past.i) - (euler ? 0 : past.v);
+    },
+    opampPole(el, params) {
+      if (!params.tau) return { factor: 1, rhs: 0 };
+      const past = memory.get(el.name);
+      return {
+        factor: 1 + params.tau * k,
+        rhs: params.tau * (k * past.v + (euler ? 0 : past.dv)),
+      };
+    },
+  };
+}
+
+const across = (circuit, el, x) => voltage(x, circuit.row(el.nodes[0])) - voltage(x, circuit.row(el.nodes[1]));
+
+/** Stored voltages and currents after a step from `memory` to the solution x. */
+function advance(circuit, memory, x, h, euler) {
+  const k = euler ? 1 / h : 2 / h;
+  const next = new Map();
+  for (const el of circuit.elements) {
+    const past = memory.get(el.name);
+    if (el.type === 'C') {
+      const v = across(circuit, el, x);
+      next.set(el.name, { v, i: k * el.value * (v - past.v) - (euler ? 0 : past.i) });
+    } else if (el.type === 'L') {
+      next.set(el.name, { v: across(circuit, el, x), i: x[circuit.branchIndex.get(el.name)] });
+    } else if (el.type === 'OPAMP') {
+      const params = opampParams(el);
+      const v = voltage(x, circuit.row(el.nodes[2]));
+      const atRail = v >= params.vpos - 1e-9 || v <= params.vneg + 1e-9;
+      next.set(el.name, { v, dv: atRail ? 0 : k * (v - past.v) - (euler ? 0 : past.dv) });
+    }
+  }
+  return next;
+}
+
+/** The quantities that have memory; their curvature decides the step size. */
+function stateVector(circuit, memory) {
+  const values = [], floors = [];
+  for (const el of circuit.elements) {
+    if (el.type === 'C') { values.push(memory.get(el.name).v); floors.push(VOLT_TOL); }
+    if (el.type === 'L') { values.push(memory.get(el.name).i); floors.push(AMP_TOL); }
+    if (el.type === 'OPAMP' && opampParams(el).tau) { values.push(memory.get(el.name).v); floors.push(VOLT_TOL); }
+  }
+  return { values, floors };
+}
+
+/** Highest-order divided difference of a signal over the given points. */
+function dividedDifference(points, index) {
+  const d = points.map((p) => p.values[index]);
+  for (let order = 1; order < points.length; order++) {
+    for (let j = 0; j + order < points.length; j++) d[j] = (d[j + 1] - d[j]) / (points[j + order].t - points[j].t);
+  }
+  return d[0];
+}
+
+/**
+ * Local truncation error relative to tolerance. Backward Euler errs by about
+ * h^2 x''/2 and trapezoidal by h^3 x'''/12; the derivatives are estimated from
+ * the last few accepted points.
+ */
+function errorRatio(history, candidate, h, euler, peaks, floors) {
+  const needed = euler ? 2 : 3;
+  if (history.length < needed) return null;
+  const points = [...history.slice(-needed), candidate];
+  let worst = 0;
+  for (let k = 0; k < floors.length; k++) {
+    const dd = Math.abs(dividedDifference(points, k));
+    const error = euler ? h * h * dd : (h * h * h * dd) / 2;
+    const tolerance = RELTOL * Math.max(peaks[k], Math.abs(candidate.values[k])) + floors[k];
+    worst = Math.max(worst, error / tolerance);
+  }
+  return worst;
+}
+
+/** The longest step that still draws the fastest source smoothly. */
+function maxStep(circuit, tstop, requested) {
+  let h = tstop / 1000;
+  for (const el of circuit.elements) {
+    const wave = el.wave;
+    if (wave?.type === 'sine' && wave.freq > 0) h = Math.min(h, 1 / wave.freq / 60);
+    if (wave?.type === 'pulse' && wave.period > 0) h = Math.min(h, wave.period / 20);
+  }
+  return requested > 0 ? Math.min(h, requested) : h;
+}
+
+/**
+ * options.tstop      end time in seconds
+ * options.start      'op' (begin at the DC operating point, as SPICE does) or
+ *                    'zero' (capacitors and inductors begin empty, or at their `ic`)
+ * options.maxStep    optional upper limit on the step
+ * options.maxPoints  refuse runs longer than this
+ */
+export function solveTransient(elements, options) {
+  const { tstop, start = 'op', maxPoints = 200000 } = options;
+  if (!(tstop > 0 && Number.isFinite(tstop))) throw new SimulationError('The stop time must be greater than zero.');
+  const circuit = compile(elements);
+  checkVoltageLoops(circuit, start === 'op' ? ['V', 'L', 'OPAMP'] : ['V', 'OPAMP']);
+
+  const hmax = maxStep(circuit, tstop, options.maxStep);
+  if (tstop / hmax > maxPoints) {
+    throw new SimulationError(`This run needs more than ${maxPoints} points. Use a shorter stop time.`);
+  }
+  const hmin = Math.min(tstop * 1e-12, 1e-12);
+
+  // The point at t = 0.
+  let memory = new Map();
+  for (const el of circuit.elements) {
+    if (el.type === 'C') memory.set(el.name, { v: el.ic ?? 0, i: 0 });
+    if (el.type === 'L') memory.set(el.name, { i: el.ic ?? 0, v: 0 });
+    if (el.type === 'OPAMP') memory.set(el.name, { v: 0, dv: 0 });
+  }
+  let x, deviceState;
+  if (start === 'op') {
+    const solved = operatingPoint(circuit, { time: 0 });
+    x = solved.x;
+    deviceState = solved.state;
+    for (const el of circuit.elements) {
+      if (el.type === 'C') memory.set(el.name, { v: across(circuit, el, x), i: 0 });
+      if (el.type === 'L') memory.set(el.name, { i: x[circuit.branchIndex.get(el.name)], v: 0 });
+      if (el.type === 'OPAMP') memory.set(el.name, { v: voltage(x, circuit.row(el.nodes[2])), dv: 0 });
+    }
+  } else {
+    // An instant so short that stored charge and flux cannot change.
+    const instant = tstop * 1e-9;
+    deviceState = initialDeviceState(circuit);
+    const solved = newton(circuit, { time: 0, reactive: companion(memory, instant, true) }, { state: deviceState });
+    if (!solved) throw new SimulationError('No consistent starting point was found.');
+    x = solved.x;
+    memory = advance(circuit, memory, x, instant, true);
+  }
+
+  const t = [];
+  const v = Object.fromEntries(['0', ...circuit.nodeNames].map((name) => [name, []]));
+  const i = Object.fromEntries(circuit.elements.map((el) => [el.name, []]));
+  const record = (time) => {
+    t.push(time);
+    v['0'].push(0);
+    circuit.nodeNames.forEach((name, k) => v[name].push(x[k]));
+    const currents = elementCurrents(circuit, x, { time, capacitorCurrent: (el) => memory.get(el.name).i });
+    for (const name of Object.keys(currents)) i[name].push(currents[name]);
+  };
+  record(0);
+
+  const initial = stateVector(circuit, memory);
+  const floors = initial.floors;
+  const peaks = initial.values.map(Math.abs);
+  let history = [{ t: 0, values: initial.values }];
+  let time = 0;
+  let h = hmax / 100;
+  let sinceCorner = 0;
+  let rejected = 0;
+
+  while (time < tstop) {
+    let corner = tstop;
+    for (const el of circuit.elements) if (el.wave) corner = Math.min(corner, nextBreakpoint(el.wave, time));
+    // Land exactly on the next corner, without leaving a sliver before it.
+    let step = Math.min(h, hmax);
+    let landing = false;
+    if (time + step >= corner - hmin) { step = corner - time; landing = true; }
+    else if (time + 2 * step > corner) step = (corner - time) / 2;
+
+    const next = landing ? corner : time + step;
+    const euler = sinceCorner < 2;
+    const state = new Map(deviceState);
+    const solved = newton(circuit, { time: next, reactive: companion(memory, step, euler) }, { state, start: x, maxIterations: 50 });
+    if (!solved) {
+      h = step / 4;
+      if (h < hmin) throw new SimulationError(`The solver could not get past t = ${time.toExponential(3)} s.`);
+      continue;
+    }
+    const after = advance(circuit, memory, solved.x, step, euler);
+    const candidate = { t: next, values: stateVector(circuit, after).values };
+    const ratio = errorRatio(history, candidate, step, euler, peaks, floors);
+    const order = euler ? 1 : 2;
+    const factor = ratio === null || ratio === 0 ? 2 : 0.9 * ratio ** (-1 / (order + 1));
+    if (ratio !== null && ratio > 1 && step > hmax * 1e-6) {
+      h = step * Math.max(0.2, factor);
+      rejected++;
+      continue;
+    }
+
+    time = next;
+    x = solved.x;
+    memory = after;
+    deviceState = state;
+    record(time);
+    history.push(candidate);
+    if (history.length > 4) history.shift();
+    candidate.values.forEach((value, k) => { peaks[k] = Math.max(peaks[k], Math.abs(value)); });
+    sinceCorner++;
+    h = step * Math.min(2, Math.max(0.2, factor));
+    if (landing && time < tstop) {
+      // Sources have a kink here: forget the old curve and start gently.
+      sinceCorner = 0;
+      history = [candidate];
+      h = hmax / 100;
+    }
+    if (t.length > maxPoints) throw new SimulationError(`This run needs more than ${maxPoints} points. Use a shorter stop time.`);
+  }
+  return { t, v, i, warnings: start === 'op' ? floatingWarnings(circuit) : [], rejected };
+}
