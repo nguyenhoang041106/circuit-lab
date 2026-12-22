@@ -72,8 +72,15 @@ export function assemble(circuit, context, state) {
   const n = circuit.size;
   const A = new Float64Array(n * n);
   const z = new Float64Array(n);
-  const { time = 0, sourceScale = 1, gmin = GMIN, gshunt = GMIN, gainCap = Infinity, reactive } = context;
-  for (let k = 0; k < circuit.nodeNames.length; k++) A[k * n + k] += gshunt;
+  const { time = 0, sourceScale = 1, gmin = GMIN, gshunt = GMIN, gainCap = Infinity, reactive, stray } = context;
+  for (let k = 0; k < circuit.nodeNames.length; k++) {
+    A[k * n + k] += gshunt;
+    // A very small capacitance from every node, only while the time solver asks for it.
+    if (stray) {
+      A[k * n + k] += stray.g;
+      z[k] += stray.g * stray.x[k];
+    }
+  }
 
   for (const el of circuit.elements) {
     const a = circuit.row(el.nodes[0]);

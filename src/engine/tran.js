@@ -1,8 +1,9 @@
 import { compile, checkVoltageLoops } from './circuit.js';
-import { newton, initialDeviceState, addConductance, addCurrent, voltage } from './newton.js';
+import { newton, assemble, initialDeviceState, addConductance, addCurrent, voltage } from './newton.js';
+import { solveReal } from './linalg.js';
 import { operatingPoint, floatingWarnings } from './dc.js';
 import { elementCurrents } from './results.js';
-import { opampParams } from './devices.js';
+import { opampParams, opampRegion, NO_POLE } from './devices.js';
 import { nextBreakpoint } from './waveforms.js';
 import { SimulationError } from './errors.js';
 
@@ -12,6 +13,9 @@ const AMP_TOL = 1e-9;
 // How far a node voltage may stray from "carry on in a straight line" before
 // the step is shortened, as a fraction of its size.
 const BEND = 0.005;
+// Added to every node, in farads, only to get through an instantaneous snap
+// (an astable or a Schmitt trigger) that has no solution without it.
+const STRAY = 1e-12;
 
 /**
  * Companion models: over one step of length h, a capacitor or inductor is
@@ -126,6 +130,47 @@ function bendRatio(previous, time, x, next, solved, peaks) {
   return worst;
 }
 
+/**
+ * With no bandwidth limit an op-amp with positive feedback also has a balance
+ * point between the rails that no real circuit would stay at: nudging its
+ * output equation upwards moves the output down.
+ */
+function unstable(circuit, context, state, ideal) {
+  return ideal.some((el) => {
+    const params = opampParams(el);
+    if (opampRegion(state.get(el.name), params, NO_POLE) !== 0) return false;
+    const { A, z, n } = assemble(circuit, context, state);
+    z.fill(0);
+    z[circuit.branchIndex.get(el.name)] = 1;
+    const response = solveReal(A, z, n);
+    return response !== null && voltage(response, circuit.row(el.nodes[2])) < 0;
+  });
+}
+
+/**
+ * Newton for one instant. If it fails, or settles on an unstable balance, the
+ * ideal op-amps are started again from their rails. `state` is updated only on
+ * success. Returns the solution vector or null.
+ */
+function solveInstant(circuit, context, state, start, ideal) {
+  const attempt = (rails) => {
+    const trial = new Map(state);
+    rails.forEach((rail, k) => trial.set(ideal[k].name, rail));
+    const solved = newton(circuit, context, { state: trial, start, maxIterations: 50 });
+    if (!solved || unstable(circuit, context, trial, ideal)) return null;
+    for (const [name, value] of trial) state.set(name, value);
+    return solved.x;
+  };
+  let found = attempt([]);
+  if (found || !ideal.length) return found;
+  // Every combination for a few op-amps, otherwise all high or all low.
+  const count = ideal.length <= 4 ? 2 ** ideal.length : 2;
+  for (let choice = 0; !found && choice < count; choice++) {
+    found = attempt(ideal.map((_, k) => (ideal.length <= 4 ? (choice >> k) & 1 : choice) ? -1 : 1));
+  }
+  return found;
+}
+
 /** The longest step that still draws the fastest source smoothly. */
 function maxStep(circuit, tstop, requested) {
   let h = tstop / 1000;
@@ -155,6 +200,7 @@ export function solveTransient(elements, options) {
     throw new SimulationError(`This run needs more than ${maxPoints} points. Use a shorter stop time.`);
   }
   const hmin = Math.min(tstop * 1e-12, 1e-12);
+  const ideal = circuit.elements.filter((el) => el.type === 'OPAMP' && !opampParams(el).tau);
 
   // The point at t = 0.
   let memory = new Map();
@@ -177,14 +223,13 @@ export function solveTransient(elements, options) {
     // An instant so short that stored charge and flux cannot change.
     const instant = tstop * 1e-9;
     deviceState = initialDeviceState(circuit);
-    const solved = newton(circuit, { time: 0, reactive: companion(memory, instant, true) }, { state: deviceState });
-    if (!solved) throw new SimulationError('No consistent starting point was found.');
-    memory = advance(circuit, memory, solved.x, instant, true);
+    const first = solveInstant(circuit, { time: 0, reactive: companion(memory, instant, true) }, deviceState, undefined, ideal);
+    if (!first) throw new SimulationError('No consistent starting point was found.');
+    memory = advance(circuit, memory, first, instant, true);
     // A capacitor across a source charges in that first instant, as an impulse.
     // A second instant gives the finite currents that follow it.
-    const settled = newton(circuit, { time: instant, reactive: companion(memory, instant, true) }, { state: deviceState, start: solved.x });
-    if (!settled) throw new SimulationError('No consistent starting point was found.');
-    x = settled.x;
+    x = solveInstant(circuit, { time: instant, reactive: companion(memory, instant, true) }, deviceState, first, ideal);
+    if (!x) throw new SimulationError('No consistent starting point was found.');
     memory = advance(circuit, memory, x, instant, true);
   }
 
@@ -211,6 +256,7 @@ export function solveTransient(elements, options) {
   const nonlinear = deviceState.size > 0;
   const nodePeaks = circuit.nodeNames.map((_, k) => Math.abs(x[k]));
   let previous = null; // the point before the current one, for bendRatio
+  let snapping = false; // true while the stray capacitance is in the circuit
 
   while (time < tstop) {
     let corner = tstop;
@@ -224,13 +270,23 @@ export function solveTransient(elements, options) {
     const next = landing ? corner : time + step;
     const euler = sinceCorner < 2;
     const state = new Map(deviceState);
-    const solved = newton(circuit, { time: next, reactive: companion(memory, step, euler) }, { state, start: x, maxIterations: 50 });
+    const stray = snapping ? { g: STRAY / step, x } : undefined;
+    const solved = solveInstant(circuit, { time: next, reactive: companion(memory, step, euler), stray }, state, x, ideal);
     if (!solved) {
+      if (!snapping && nonlinear && step < hmax * 1e-6) {
+        // Smaller steps do not help: positive feedback makes the circuit jump.
+        snapping = true;
+        sinceCorner = 0;
+        history = history.slice(-1);
+        previous = null;
+        h = step;
+        continue;
+      }
       h = step / 4;
       if (h < hmin) throw new SimulationError(`The solver could not get past t = ${time.toExponential(3)} s.`);
       continue;
     }
-    const after = advance(circuit, memory, solved.x, step, euler);
+    const after = advance(circuit, memory, solved, step, euler);
     const candidate = { t: next, values: stateVector(circuit, after).values };
     const ratio = errorRatio(history, candidate, step, euler, peaks, floors);
     const order = euler ? 1 : 2;
@@ -241,7 +297,14 @@ export function solveTransient(elements, options) {
       continue;
     }
 
-    const bend = nonlinear && previous ? bendRatio(previous, time, x, next, solved.x, nodePeaks) : 0;
+    const bend = nonlinear && previous ? bendRatio(previous, time, x, next, solved, nodePeaks) : 0;
+    // A switch that opens in mid-step makes the trapezoidal rule ring from
+    // point to point. Take the step again with backward Euler, which does not.
+    if (bend > 1 && !euler && step <= hmax * 1e-2) {
+      sinceCorner = 0;
+      history = history.slice(-1);
+      continue;
+    }
     // A jump that no step can smooth out is accepted once the step is tiny.
     if (bend > 1 && step > hmax * 1e-3) {
       h = step * Math.max(0.25, 0.9 / Math.sqrt(bend));
@@ -250,9 +313,9 @@ export function solveTransient(elements, options) {
     }
 
     previous = { t: time, x };
-    nodePeaks.forEach((peak, k) => { nodePeaks[k] = Math.max(peak, Math.abs(solved.x[k])); });
+    nodePeaks.forEach((peak, k) => { nodePeaks[k] = Math.max(peak, Math.abs(solved[k])); });
     time = next;
-    x = solved.x;
+    x = solved;
     memory = after;
     deviceState = state;
     record(time);
@@ -260,6 +323,7 @@ export function solveTransient(elements, options) {
     if (history.length > 4) history.shift();
     candidate.values.forEach((value, k) => { peaks[k] = Math.max(peaks[k], Math.abs(value)); });
     sinceCorner++;
+    if (snapping && step > hmax * 1e-3) snapping = false;
     h = step * Math.min(2, Math.max(0.2, factor), bend > 0 ? Math.max(0.5, 0.9 / Math.sqrt(bend)) : 2);
     if (landing && time < tstop) {
       // Sources have a kink here: forget the old curve and start gently.
