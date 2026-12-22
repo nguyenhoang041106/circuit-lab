@@ -15,7 +15,7 @@
 | 11. Independent review | done | first pass found silent shorts when editing and failures on switching circuits; each fixed with a test |
 | 12. Second independent review | done | found faults in those fixes (parts placed on wires, several ideal op-amps, small capacitors, Undo); each fixed with a test |
 
-`npm test`: 140 passing. `npm run spice` (needs ngspice): 26 passing. `npm run e2e` (needs Chrome): 32 passing.
+`npm test`: 142 passing. `npm run spice` (needs ngspice): 26 passing. `npm run e2e` (needs Chrome): 32 passing.
 
 ## Known and left as they are
 - Very large and vanishingly small resistances lose accuracy (see the limits in `docs/how-it-works.md`).

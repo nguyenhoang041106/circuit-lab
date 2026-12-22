@@ -45,6 +45,28 @@ export function yRange(series) {
   return [lo - margin, hi + margin];
 }
 
+/**
+ * Reduces a trace with many samples per screen pixel to four points a column:
+ * first, lowest, highest, last. A column is one device pixel (`ratio` to a CSS
+ * pixel), so a smooth curve does not turn into stairs on a sharp screen.
+ */
+export function thin(xs, ys, ratio) {
+  const points = [];
+  let column = null, first = 0, low = 0, high = 0, last = 0;
+  const flush = () => { if (column !== null) points.push([column, first], [column, low], [column, high], [column, last]); };
+  xs.forEach((x, k) => {
+    const c = Math.round(x * ratio) / ratio;
+    const y = ys[k];
+    if (c !== column) {
+      flush();
+      column = c; first = low = high = y;
+    }
+    low = Math.min(low, y); high = Math.max(high, y); last = y;
+  });
+  flush();
+  return points;
+}
+
 export function createChart(container, { x, series, xLabel, xUnit, unit, title, logX = false, floor }) {
   const canvas = h('canvas', { tabindex: 0, role: 'img', 'aria-label': `${title} against ${xLabel.toLowerCase()}. Use the arrow keys to read values.` });
   const tip = h('div', { class: 'tip', hidden: true });
@@ -121,23 +143,8 @@ export function createChart(container, { x, series, xLabel, xUnit, unit, title, 
     for (const s of series) {
       g.strokeStyle = colour(s);
       g.beginPath();
-      const dense = xs.length > width * 2;
-      if (!dense) xs.forEach((v, k) => (k ? g.lineTo(px(v), py(s.values[k])) : g.moveTo(px(v), py(s.values[k]))));
-      else {
-        let column = null, low = 0, high = 0, last = 0;
-        const flush = () => { if (column !== null) { g.lineTo(column, py(low)); g.lineTo(column, py(high)); g.lineTo(column, py(last)); } };
-        xs.forEach((v, k) => {
-          const c = Math.round(px(v));
-          const value = s.values[k];
-          if (c !== column) {
-            flush();
-            if (column === null) g.moveTo(c, py(value)); else g.lineTo(c, py(value));
-            column = c; low = high = value;
-          }
-          low = Math.min(low, value); high = Math.max(high, value); last = value;
-        });
-        flush();
-      }
+      if (xs.length <= width * ratio * 2) xs.forEach((v, k) => (k ? g.lineTo(px(v), py(s.values[k])) : g.moveTo(px(v), py(s.values[k]))));
+      else thin(xs.map(px), s.values, ratio).forEach(([x, value], k) => (k ? g.lineTo(x, py(value)) : g.moveTo(x, py(value))));
       g.stroke();
       if (xs.length === 1) { g.fillStyle = colour(s); g.beginPath(); g.arc(px(xs[0]), py(s.values[0]), 4, 0, 7); g.fill(); }
     }
