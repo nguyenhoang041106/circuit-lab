@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import { solveTransient } from '../src/engine/tran.js';
 import { solveDC } from '../src/engine/dc.js';
 import { toSpice } from '../src/engine/spice.js';
+import { compile } from '../src/engine/circuit.js';
+import { operatingPoint } from '../src/engine/dc.js';
+import { runAnalysis } from '../src/analysis/run.js';
 
 const R = (name, a, b, value) => ({ type: 'R', name, nodes: [a, b], value });
 const C = (name, a, b, value, ic) => ({ type: 'C', name, nodes: [a, b], value, ic });
@@ -113,4 +116,44 @@ test('a diode with a very small saturation current still conducts where it shoul
 test('a node called gnd is not mistaken for ground by the netlist', () => {
   const s = toSpice([V('V1', 'a', '0', 10), R('R1', 'a', 'gnd', 1000), R('R2', 'gnd', '0', 1000)]);
   assert.ok(!['0', 'gnd'].includes(s.node('gnd').toLowerCase()), s.node('gnd'));
+});
+
+// The next few guard parts of the solver that other tests would not miss.
+
+test('a lossless LC tank keeps its amplitude and timing over thirty cycles', () => {
+  const { t, v } = solveTransient([C('C1', 'a', '0', 1e-6, 1), L('L1', 'a', '0', 10e-3)], { tstop: 20e-3, start: 'zero' });
+  const omega = 1 / Math.sqrt(10e-3 * 1e-6);
+  const worst = largest(t.map((time, k) => Math.abs(v.a[k] - Math.cos(omega * time))));
+  assert.ok(worst < 0.03, `${worst} V`);
+});
+
+test('current through a capacitor across a pulse source does not ring at or after the edges', () => {
+  const clock = { type: 'pulse', v1: 0, v2: 5, delay: 1e-4, rise: 1e-5, fall: 1e-5, width: 3e-4, period: 1e-3 };
+  const { t, i } = solveTransient([V('V1', 'a', '0', clock), C('C1', 'a', '0', 1e-6)], { tstop: 1e-3, start: 'zero' });
+  const flat = t.map((time, k) => ((time > 1.2e-4 && time < 4e-4) || (time > 4.3e-4 && time < 9e-4) ? Math.abs(i.C1[k]) : 0));
+  assert.ok(largest(flat) < 1e-6, `${largest(flat)} A while the source is level`);
+  // During the 10 us rise the current is C dv/dt = 0.5 A, at every point.
+  const rising = t.map((time, k) => (time > 1.001e-4 && time < 1.099e-4 ? Math.abs(i.C1[k] - 0.5) : 0));
+  assert.ok(largest(rising) < 1e-3, `${largest(rising)} A off while the source is rising`);
+});
+
+test('each fallback for a hard operating point finds the same answer as plain Newton', () => {
+  const circuit = compile([V('V1', 'a', '0', 5), R('R1', 'a', 'b', 1000), D('D1', 'b', '0'), R('R2', 'b', 'm', 1000),
+    U('U1', '0', 'm', 'o'), R('R3', 'm', 'o', 10000), Q('Q1', 'a', 'b', 'e'), R('R4', 'e', '0', 2200)]);
+  const reference = operatingPoint(circuit).x;
+  for (const method of ['gmin stepping', 'source stepping', 'gain stepping']) {
+    const solved = operatingPoint(circuit, {}, undefined, { only: method });
+    assert.equal(solved.method, method);
+    solved.x.forEach((value, k) => assert.ok(Math.abs(value - reference[k]) < 1e-5, `${method}: unknown ${k}`));
+  }
+});
+
+test('the phase plot of a filter chain runs on past -180 degrees without a jump', () => {
+  const part = (type, name, x, y, rot = 0, props = {}) => ({ type, name, x, y, rot, mirror: false, props });
+  const parts = [part('V', 'V1', 0, 2, 1, { acMag: '1' }), part('GND', 'G1', 0, 4), part('P', 'out', 16, 0)];
+  for (let k = 0; k < 4; k++) parts.push(part('R', `R${k + 1}`, 4 * k + 2, 0, 0, { value: '1k' }), part('C', `C${k + 1}`, 4 * k + 4, 2, 1, { value: '1u' }));
+  const result = runAnalysis({ parts, wires: [{ x1: 0, y1: 4, x2: 16, y2: 4 }] }, { type: 'ac', start: 1, stop: 1e5, perDecade: 40 });
+  const phase = result.series.find((s) => s.unit === '°' && /out/.test(s.name ?? s.label ?? '')).values;
+  assert.ok(smallest(phase) < -300, `${smallest(phase)}`);
+  assert.ok(phase.every((value, k) => !k || Math.abs(value - phase[k - 1]) < 90));
 });
