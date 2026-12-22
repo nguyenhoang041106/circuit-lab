@@ -1,0 +1,15 @@
+{
+  "name": "circuit-lab",
+  "version": "0.1.0",
+  "description": "Browser circuit simulator built from scratch on modified nodal analysis",
+  "type": "module",
+  "private": true,
+  "author": "Nguyễn Hoàng",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node --test \"test/*.test.js\"",
+    "spice": "node --test \"test/spice/*.test.js\"",
+    "e2e": "node test/e2e/run.mjs"
+  },
+  "engines": { "node": ">=20" }
+}

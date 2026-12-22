@@ -1,0 +1,146 @@
+import { solveReal } from './linalg.js';
+import { diode, diodeParams, limitJunction, opamp, opampParams, limitOpamp, GMIN } from './devices.js';
+import { valueAt } from './waveforms.js';
+
+const RELTOL = 1e-6;
+const VNTOL = 1e-8;
+const ABSTOL = 1e-12;
+
+export function addConductance(A, n, a, b, g) {
+  if (a >= 0) A[a * n + a] += g;
+  if (b >= 0) A[b * n + b] += g;
+  if (a >= 0 && b >= 0) { A[a * n + b] -= g; A[b * n + a] -= g; }
+}
+
+/** A current `i` that flows from node a to node b through a source. */
+export function addCurrent(z, a, b, i) {
+  if (a >= 0) z[a] -= i;
+  if (b >= 0) z[b] += i;
+}
+
+/** Branch current k leaves node a and enters node b; row k reads v(a) - v(b). */
+export function addBranch(A, n, a, b, k) {
+  if (a >= 0) { A[a * n + k] += 1; A[k * n + a] += 1; }
+  if (b >= 0) { A[b * n + k] -= 1; A[k * n + b] -= 1; }
+}
+
+export const voltage = (x, row) => (row < 0 ? 0 : x[row]);
+
+/**
+ * Builds the linearised system about the device voltages in `state`.
+ *
+ * context:
+ *   time          time at which sources are evaluated
+ *   sourceScale   1 normally; lowered during source stepping
+ *   gmin          conductance across junctions
+ *   gshunt        conductance from every node to ground
+ *   gainCap       upper limit on op-amp gain, used during gain stepping
+ *   reactive      stamps for C, L and the op-amp pole (absent at DC)
+ */
+export function assemble(circuit, context, state) {
+  const n = circuit.size;
+  const A = new Float64Array(n * n);
+  const z = new Float64Array(n);
+  const { time = 0, sourceScale = 1, gmin = GMIN, gshunt = GMIN, gainCap = Infinity, reactive } = context;
+  for (let k = 0; k < circuit.nodeNames.length; k++) A[k * n + k] += gshunt;
+
+  for (const el of circuit.elements) {
+    const a = circuit.row(el.nodes[0]);
+    const b = circuit.row(el.nodes[1]);
+    const k = circuit.branchIndex.get(el.name);
+    switch (el.type) {
+      case 'R':
+        addConductance(A, n, a, b, 1 / el.value);
+        break;
+      case 'C':
+        reactive?.capacitor(A, z, n, a, b, el);
+        break;
+      case 'L':
+        addBranch(A, n, a, b, k);
+        reactive?.inductor(A, z, n, k, el);
+        break;
+      case 'V':
+        addBranch(A, n, a, b, k);
+        z[k] += sourceScale * valueAt(el.wave, time);
+        break;
+      case 'I':
+        addCurrent(z, a, b, sourceScale * valueAt(el.wave, time));
+        break;
+      case 'D': {
+        const v = state.get(el.name);
+        const { i, g } = diode(v, diodeParams(el), gmin);
+        addConductance(A, n, a, b, g);
+        addCurrent(z, a, b, i - g * v);
+        break;
+      }
+      case 'OPAMP': {
+        const out = circuit.row(el.nodes[2]);
+        const params = opampParams(el);
+        params.gain = Math.min(params.gain, gainCap);
+        const vd = state.get(el.name);
+        const { f, g } = opamp(vd, params);
+        // Row k: (1 + tau*a0) v_out - g (v+ - v-) = f - g*vd - tau*history
+        const pole = reactive?.opampPole(el, params) ?? { factor: 1, rhs: 0 };
+        if (out >= 0) { A[out * n + k] += 1; A[k * n + out] += pole.factor; }
+        if (a >= 0) A[k * n + a] -= g;
+        if (b >= 0) A[k * n + b] += g;
+        z[k] += sourceScale * (f - g * vd) + pole.rhs;
+        break;
+      }
+    }
+  }
+  return { A, z, n };
+}
+
+export function initialDeviceState(circuit) {
+  const state = new Map();
+  for (const el of circuit.elements) if (el.type === 'D' || el.type === 'OPAMP') state.set(el.name, 0);
+  return state;
+}
+
+/** Moves each device's linearisation point toward the new solution. Returns true if any was held back. */
+function limitDevices(circuit, x, state, gainCap) {
+  let limited = false;
+  for (const el of circuit.elements) {
+    if (el.type !== 'D' && el.type !== 'OPAMP') continue;
+    const wanted = voltage(x, circuit.row(el.nodes[0])) - voltage(x, circuit.row(el.nodes[1]));
+    const old = state.get(el.name);
+    let next;
+    if (el.type === 'D') {
+      next = limitJunction(wanted, old, diodeParams(el));
+      if (Math.abs(next - wanted) > 1e-6) limited = true;
+    } else {
+      const params = opampParams(el);
+      params.gain = Math.min(params.gain, gainCap);
+      next = limitOpamp(wanted, old, params);
+      if (next !== wanted) limited = true;
+    }
+    state.set(el.name, next);
+  }
+  return limited;
+}
+
+/**
+ * Newton-Raphson iteration. `start` is a previous solution vector and `state`
+ * holds the device linearisation points (updated in place).
+ * Returns { x, iterations } or null if it did not converge.
+ */
+export function newton(circuit, context, { state, start, maxIterations = 150 }) {
+  const nonlinear = state.size > 0;
+  let x = start;
+  for (let iteration = 1; iteration <= maxIterations; iteration++) {
+    const { A, z, n } = assemble(circuit, context, state);
+    const next = solveReal(A, z, n);
+    if (!next) return null;
+    if (!nonlinear) return { x: next, iterations: 1 };
+    const limited = limitDevices(circuit, next, state, context.gainCap ?? Infinity);
+    let settled = !limited && x !== undefined;
+    for (let k = 0; settled && k < n; k++) {
+      const floor = k < circuit.nodeNames.length ? VNTOL : ABSTOL;
+      if (Math.abs(next[k] - x[k]) > RELTOL * Math.max(Math.abs(next[k]), Math.abs(x[k])) + floor) settled = false;
+    }
+    x = next;
+    if (settled) return { x, iterations: iteration };
+  }
+  return null;
+}
