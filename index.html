@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Draw a circuit and see its DC, transient and frequency response. A simulator built from scratch on modified nodal analysis.">
+<title>Circuit Lab</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M1 12h5l2-6 4 12 4-12 2 6h5' fill='none' stroke='%230a6c86' stroke-width='2'/></svg>">
+<link rel="stylesheet" href="src/ui/style.css">
+</head>
+<body>
+<header>
+  <h1>Circuit Lab</h1>
+  <label class="examples">Example
+    <select id="examples"></select>
+  </label>
+  <div class="file-actions">
+    <button type="button" id="new">New</button>
+    <button type="button" id="open">Open</button>
+    <button type="button" id="save">Save</button>
+    <button type="button" id="share">Copy link</button>
+    <button type="button" id="export">SPICE netlist</button>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+  </div>
+</header>
+
+<main>
+  <nav id="tools" aria-label="Drawing tools"></nav>
+
+  <section id="stage" aria-label="Schematic">
+    <svg id="canvas" tabindex="0" role="application" aria-label="Schematic drawing area"></svg>
+    <div id="edit-bar" aria-label="Edit">
+      <button type="button" id="undo" title="Undo (Ctrl+Z)">Undo</button>
+      <button type="button" id="redo" title="Redo (Ctrl+Y)">Redo</button>
+      <button type="button" id="rotate" title="Rotate the selected part (R)">Rotate</button>
+      <button type="button" id="mirror" title="Flip the selected part (F)">Flip</button>
+      <button type="button" id="delete" title="Delete the selection (Del)">Delete</button>
+      <button type="button" id="fit" title="Show the whole drawing">Fit</button>
+    </div>
+    <p id="hint" aria-live="polite"></p>
+  </section>
+
+  <aside id="side">
+    <section id="properties" aria-label="Selected part"></section>
+
+    <section id="analysis" aria-label="Analysis">
+      <div id="tabs" role="tablist"></div>
+      <form id="settings"></form>
+      <p id="message" role="status"></p>
+    </section>
+  </aside>
+
+  <section id="results" aria-label="Results"></section>
+</main>
+<script type="module" src="src/ui/app.js"></script>
+</body>
+</html>

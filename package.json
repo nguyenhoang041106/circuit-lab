@@ -11,5 +11,10 @@
     "spice": "node --test \"test/spice/*.test.js\"",
     "e2e": "node test/e2e/run.mjs"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
+  }
 }
