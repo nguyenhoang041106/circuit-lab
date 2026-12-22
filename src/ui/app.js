@@ -64,19 +64,30 @@ function setTool(type) {
 
 // ------------------------------------------------------------------ drawing
 
+let formTimer = null;
+
 function showProperties() {
-  // Keep the cursor in place when a change re-draws the form being typed in.
-  const focused = document.activeElement?.id?.startsWith('prop-') ? document.activeElement.id : null;
-  renderProperties($('properties'), editor.selectedPart, {
-    onProps: (props) => editor.updateSelected({ props }),
-    onName: (name) => editor.updateSelected({ name }),
-  });
-  if (focused) document.getElementById(focused)?.focus();
   const part = editor.selectedPart;
   $('rotate').disabled = $('mirror').disabled = !part;
   $('delete').disabled = !editor.selection;
   $('undo').disabled = !editor.past.length;
   $('redo').disabled = !editor.future.length;
+  // Rebuilt a moment later: a change made by tabbing out of a field must not
+  // remove the field the focus is on its way to.
+  clearTimeout(formTimer);
+  formTimer = setTimeout(renderForm);
+}
+
+function renderForm() {
+  const focused = document.activeElement?.id?.startsWith('prop-') ? document.activeElement.id : null;
+  renderProperties($('properties'), editor.selectedPart, {
+    onProps: (props) => editor.updateSelected({ props }),
+    onName: (name) => editor.updateSelected({ name }),
+  });
+  if (!focused) return;
+  const field = document.getElementById(focused);
+  field?.focus();
+  field?.select?.();
 }
 
 function store() {
