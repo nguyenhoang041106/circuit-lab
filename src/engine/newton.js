@@ -5,6 +5,8 @@ import { valueAt } from './waveforms.js';
 const RELTOL = 1e-6;
 const VNTOL = 1e-8;
 const ABSTOL = 1e-12;
+// The most that arithmetic rounding may loosen the current tolerance, in amps.
+const MAX_NOISE = 1e-6;
 
 export function addConductance(A, n, a, b, g) {
   if (a >= 0) A[a * n + a] += g;
@@ -182,6 +184,23 @@ function limitDevices(circuit, x, state, { gainCap = Infinity, reactive }) {
 }
 
 /**
+ * How far rounding alone can move a branch current. It is found from the node
+ * equations the branch appears in: a large conductance between nodes at a high
+ * voltage (a capacitor over a very short step) leaves only so many digits for
+ * the current that is the difference.
+ */
+function roundingNoise(A, x, n, nodes, k) {
+  let largest = 0;
+  for (let row = 0; row < nodes; row++) {
+    if (A[row * n + k] === 0) continue;
+    let size = 0;
+    for (let j = 0; j < n; j++) size += Math.abs(A[row * n + j] * x[j]);
+    largest = Math.max(largest, size);
+  }
+  return Math.min(MAX_NOISE, 16 * Number.EPSILON * largest);
+}
+
+/**
  * Newton-Raphson iteration. `start` is a previous solution vector and `state`
  * holds the device linearisation points (updated in place).
  * Returns { x, iterations } or null if it did not converge.
@@ -191,14 +210,18 @@ export function newton(circuit, context, { state, start, maxIterations = 150 }) 
   let x = start;
   for (let iteration = 1; iteration <= maxIterations; iteration++) {
     const { A, z, n } = assemble(circuit, context, state);
+    const equations = nonlinear ? A.slice() : null; // the solver overwrites A
     const next = solveReal(A, z, n);
     if (!next) return null;
     if (!nonlinear) return { x: next, iterations: 1 };
     const limited = limitDevices(circuit, next, state, context);
     let settled = !limited && x !== undefined;
     for (let k = 0; settled && k < n; k++) {
-      const floor = k < circuit.nodeNames.length ? VNTOL : ABSTOL;
-      if (Math.abs(next[k] - x[k]) > RELTOL * Math.max(Math.abs(next[k]), Math.abs(x[k])) + floor) settled = false;
+      const nodes = circuit.nodeNames.length;
+      const change = Math.abs(next[k] - x[k]);
+      const allowed = RELTOL * Math.max(Math.abs(next[k]), Math.abs(x[k])) + (k < nodes ? VNTOL : ABSTOL);
+      if (change <= allowed) continue;
+      if (k < nodes || change > allowed + roundingNoise(equations, next, n, nodes, k)) settled = false;
     }
     x = next;
     if (settled) return { x, iterations: iteration };

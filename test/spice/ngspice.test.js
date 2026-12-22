@@ -173,6 +173,35 @@ test('transient: astable multivibrator period', { skip }, (t) => {
   assert.ok(difference < 0.01, `${difference}`);
 });
 
+test('transient: a transistor switching an inductor from 100 V', { skip }, (t) => {
+  const period = 8.9e-6;
+  const elements = [V('VCC', 'v', '0', 100),
+    V('V1', 'in', '0', 0, { wave: { type: 'pulse', v1: 0, v2: 5, delay: 0, rise: period / 100, fall: period / 100, width: period * 0.4, period } }),
+    R('RB', 'in', 'b', 1000), Q('Q1', 'c', 'b', '0'), L('L1', 'v', 'c', 1.034e-3), D('D1', 'c', 'k'),
+    C('C1', 'k', 'v', 1e-5), R('R1', 'k', 'v', 22)];
+  // The collector edges are all but instantaneous, so compare when they happen
+  // and the smooth snubber voltage, not the collector point by point.
+  const tstop = 5 * period;
+  const mine = solveTransient(elements, { tstop, start: 'zero', maxStep: tstop / 2000 });
+  const ref = ngspice(elements, `tran ${tstop / 5000} ${tstop} 0 ${tstop / 5000} uic`, 'method=gear reltol=1e-4 vntol=1e-6 abstol=1e-12');
+  const rises = (time, values) => time.filter((_, k) => k && values[k - 1] < 50 && values[k] >= 50);
+  const theirs = rises(ref.time, ref[`v(${ref.deck.node('c')})`]);
+  const ours = rises(mine.t, mine.v.c);
+  assert.equal(ours.length, theirs.length);
+  assert.ok(ours.length >= 5);
+  ours.forEach((time, k) => assert.ok(Math.abs(time - theirs[k]) < period / 200, `edge ${k}: ${time} and ${theirs[k]}`));
+  const snubber = mine.t.map((_, k) => mine.v.k[k] - mine.v.v[k]);
+  const k = ref[`v(${ref.deck.node('k')})`], v = ref[`v(${ref.deck.node('v')})`];
+  const scale = snubber.reduce((a, x) => Math.max(a, Math.abs(x)), 0);
+  let worst = 0;
+  ref.time.forEach((time, j) => {
+    if (time < tstop * 1e-3) return;
+    worst = Math.max(worst, Math.abs(interpolate(mine.t, snubber, time) - (k[j] - v[j])) / scale);
+  });
+  t.diagnostic(`worst difference ${worst.toExponential(2)} (limit 0.02)`);
+  within(worst, 0.02);
+});
+
 test('DC: random resistor, source, diode and op-amp networks', { skip }, (t) => {
   const total = count('DC_CASES', 150);
   let worst = 0;

@@ -14,8 +14,10 @@ const AMP_TOL = 1e-9;
 // the step is shortened, as a fraction of its size.
 const BEND = 0.005;
 // Added to every node, in farads, only to get through an instantaneous snap
-// (an astable or a Schmitt trigger) that has no solution without it.
+// (an astable or a Schmitt trigger) that has no solution without it. A snap
+// takes about C / gm, so it is raised if that is still too quick to resolve.
 const STRAY = 1e-12;
+const STRAY_MAX = 1e-9;
 
 /**
  * Companion models: over one step of length h, a capacitor or inductor is
@@ -257,6 +259,7 @@ export function solveTransient(elements, options) {
   const nodePeaks = circuit.nodeNames.map((_, k) => Math.abs(x[k]));
   let previous = null; // the point before the current one, for bendRatio
   let snapping = false; // true while the stray capacitance is in the circuit
+  let capacitance = STRAY;
 
   while (time < tstop) {
     let corner = tstop;
@@ -270,7 +273,7 @@ export function solveTransient(elements, options) {
     const next = landing ? corner : time + step;
     const euler = sinceCorner < 2;
     const state = new Map(deviceState);
-    const stray = snapping ? { g: STRAY / step, x } : undefined;
+    const stray = snapping ? { g: capacitance / step, x } : undefined;
     const solved = solveInstant(circuit, { time: next, reactive: companion(memory, step, euler), stray }, state, x, ideal);
     if (!solved) {
       if (!snapping && nonlinear && step < hmax * 1e-6) {
@@ -283,7 +286,12 @@ export function solveTransient(elements, options) {
         continue;
       }
       h = step / 4;
-      if (h < hmin) throw new SimulationError(`The solver could not get past t = ${time.toExponential(3)} s.`);
+      if (h >= hmin) continue;
+      if (!snapping || capacitance >= STRAY_MAX) {
+        throw new SimulationError(`The solver could not get past t = ${time.toExponential(3)} s.`);
+      }
+      capacitance *= 10;
+      h = step;
       continue;
     }
     const after = advance(circuit, memory, solved, step, euler);
@@ -323,7 +331,10 @@ export function solveTransient(elements, options) {
     if (history.length > 4) history.shift();
     candidate.values.forEach((value, k) => { peaks[k] = Math.max(peaks[k], Math.abs(value)); });
     sinceCorner++;
-    if (snapping && step > hmax * 1e-3) snapping = false;
+    if (snapping && step > hmax * 1e-3) {
+      snapping = false;
+      capacitance = STRAY;
+    }
     h = step * Math.min(2, Math.max(0.2, factor), bend > 0 ? Math.max(0.5, 0.9 / Math.sqrt(bend)) : 2);
     if (landing && time < tstop) {
       // Sources have a kink here: forget the old curve and start gently.
