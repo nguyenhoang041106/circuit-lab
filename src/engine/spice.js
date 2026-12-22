@@ -1,5 +1,5 @@
 import { compile } from './circuit.js';
-import { opampParams, diodeParams } from './devices.js';
+import { opampParams, diodeParams, bjtParams } from './devices.js';
 
 /**
  * Writes a circuit as a SPICE netlist that ngspice can run. Used by the
@@ -36,7 +36,7 @@ export function toSpice(elements) {
   const lines = [];
   const models = new Map();
   for (const el of elements) {
-    const [a, b] = el.nodes.map(node);
+    const [a, b, third] = el.nodes.map(node);
     switch (el.type) {
       case 'R': case 'C': case 'L': {
         const ic = el.type !== 'R' && el.ic !== undefined ? ` ic=${num(el.ic)}` : '';
@@ -49,8 +49,16 @@ export function toSpice(elements) {
       case 'D': {
         const { is, n } = diodeParams(el);
         const key = `IS=${num(is)} N=${num(n)}`;
-        if (!models.has(key)) models.set(key, `dmod${models.size + 1}`);
-        lines.push(`${element(el, 'D')} ${a} ${b} ${models.get(key)}`);
+        const spec = `D(${key})`;
+        if (!models.has(spec)) models.set(spec, `mod${models.size + 1}`);
+        lines.push(`${element(el, 'D')} ${a} ${b} ${models.get(spec)}`);
+        break;
+      }
+      case 'Q': {
+        const { is, bf, br, sign } = bjtParams(el);
+        const key = `${sign > 0 ? 'NPN' : 'PNP'}(IS=${num(is)} BF=${num(bf)} BR=${num(br)})`;
+        if (!models.has(key)) models.set(key, `mod${models.size + 1}`);
+        lines.push(`${element(el, 'Q')} ${a} ${b} ${third} ${models.get(key)}`);
         break;
       }
       case 'OPAMP': {
@@ -72,7 +80,7 @@ export function toSpice(elements) {
       }
     }
   }
-  for (const [params, name] of models) lines.push(`.model ${name} D(${params})`);
+  for (const [spec, name] of models) lines.push(`.model ${name} ${spec}`);
   return { lines, node: (name) => nodeNames.get(name), element: (name) => elementNames.get(name) };
 }
 

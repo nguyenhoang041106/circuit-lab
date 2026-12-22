@@ -138,7 +138,7 @@ export class ResultsView {
       h('div', { class: 'tables' },
         table('Node', 'V', nodes.map((n) => [n, v[n]])),
         table('Part', 'A', Object.entries(i))),
-      h('p', { class: 'muted' }, 'A part’s current is positive from its first pin to its second, so a source that delivers power reads negative.'),
+      h('p', { class: 'muted' }, 'A part’s current is positive from its first pin to its second, so a source that delivers power reads negative. For a transistor it is the collector current.'),
     );
   }
 }
@@ -167,6 +167,7 @@ export function dcNotes(schematic, result) {
     const vertical = part.rot % 2 === 1;
     const amps = formatValue(dc.i[part.name], 'A', 3);
     if (part.type === 'OPAMP') notes.push({ kind: 'current', x: part.x + 0.4, y: part.y + 3.5, text: amps });
+    else if (part.type === 'Q') notes.push({ kind: 'current', x: part.x + 1.45, y: part.y + 1.95, text: amps, anchor: 'start' });
     else if (vertical) notes.push({ kind: 'current', x: part.x + 1.45, y: part.y + 1.95, text: amps, anchor: 'start' });
     else notes.push({ kind: 'current', x: part.x, y: part.y + 3, text: amps });
   }

@@ -104,6 +104,23 @@ export const EXAMPLES = [
     analysis: { type: 'tran', tstop: 0.05, start: 'zero' },
   },
   {
+    id: 'common-emitter',
+    title: 'Transistor amplifier',
+    about: 'A common-emitter stage. R1 and R2 set the bias; the gain is close to -Rc x Ic / 25.9 mV because CE bypasses RE.',
+    schematic: join(
+      parts(part('V', 'VCC', -8, 1, 1, { wave: 'dc', dc: '12' }), part('V', 'V1', -1, 3, 1, sine('5m', '1k', { acMag: '1' })),
+        part('C', 'C1', 4, 0, 0, { value: '10u' }), part('R', 'R1', 9, -5, 1, { value: '47k' }),
+        part('R', 'R2', 9, 4, 1, { value: '10k' }), part('R', 'RC', 16, -5, 1, { value: '2.2k' }),
+        part('Q', 'Q1', 15, 0), part('R', 'RE', 16, 5, 1, { value: '1k' }),
+        part('C', 'CE', 22, 5, 1, { value: '100u' }), part('GND', 'G1', 9, 9),
+        part('P', 'in', -1, 0), part('P', 'out', 16, -2)),
+      path([-8, -1], [-8, -8], [16, -8], [16, -7]), path([9, -8], [9, -7]), path([-8, 3], [-8, 9], [22, 9], [22, 7]),
+      path([-1, 0], [-1, 1]), path([-1, 0], [2, 0]), path([6, 0], [9, 0], [13, 0]), path([9, -3], [9, 0], [9, 2]), path([9, 6], [9, 9]),
+      path([-1, 5], [-1, 9]), path([16, -3], [16, -2]), path([16, 2], [16, 3]), path([16, 7], [16, 9]),
+      path([16, 3], [22, 3])),
+    analysis: { type: 'tran', tstop: 0.005, start: 'op' },
+  },
+  {
     id: 'inverting',
     title: 'Inverting amplifier',
     about: 'Gain is -Rf/Rin = -10. Raise the input above 1.5 V and the output hits the 15 V rails.',

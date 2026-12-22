@@ -25,3 +25,10 @@ Each entry says what was chosen and why. Newest entries are at the bottom.
 - **A probe is a named point.** Probes with the same name join their nets, so long wires are optional.
 - **Value entry is case sensitive: `M` is mega and `m` is milli.** SPICE ignores case and reads `M` as milli, which surprises people. The netlist export writes plain numbers, so nothing is ambiguous there.
 - **Saved drawings and share links are treated as untrusted input** and every field is checked before use.
+
+## Added after the core
+
+- **Transistors (Ebers-Moll) were the first addition.** They are the most common part missing from the requested list, they exercise the Newton solver harder, and ngspice can check them exactly. No capacitances or Early effect: each adds parameters people rarely know.
+- **One "Transistor" part with an NPN/PNP setting**, not two toolbar buttons, to keep the toolbar short on a phone.
+- **The time step also watches node voltages** in circuits with diodes, transistors or op-amps. Capacitor and inductor error estimates miss a sharp knee on a node that stores nothing.
+- **Without an AC amplitude, the frequency sweep drives a source with a waveform before a DC source**, so a supply is not mistaken for the signal.

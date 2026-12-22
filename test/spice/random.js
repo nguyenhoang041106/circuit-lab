@@ -15,7 +15,7 @@ export function mulberry32(seed) {
  * then random extra parts are added between random nodes. Voltage sources and
  * inductors get a series resistor so no undefined loops can form.
  */
-export function randomCircuit(seed, { reactive = false, diodes = true, opamps = true, wave } = {}) {
+export function randomCircuit(seed, { reactive = false, diodes = true, opamps = true, transistors = false, wave } = {}) {
   const rnd = mulberry32(seed);
   const pick = (list) => list[Math.floor(rnd() * list.length)];
   const log = (lo, hi) => lo * (hi / lo) ** rnd();
@@ -49,11 +49,19 @@ export function randomCircuit(seed, { reactive = false, diodes = true, opamps = 
     const kinds = ['R', 'I', 'V'];
     if (diodes) kinds.push('D', 'D');
     if (reactive) kinds.push('C', 'C', 'L');
+    if (transistors) kinds.push('Q', 'Q', 'Q');
     const kind = pick(kinds);
     if (kind === 'R') els.push(R(`R${++id}`, ...two(), log(100, 1e5)));
     if (kind === 'I') els.push(I(`I${++id}`, ...two(), -2e-3 + 4e-3 * rnd()));
     if (kind === 'V') series((n, a, b) => V(`V${n}`, a, b, -5 + 10 * rnd()));
     if (kind === 'D') els.push(D(`D${++id}`, ...two()));
+    if (kind === 'Q') {
+      // Collector, base (through a resistor) and emitter on random nodes.
+      const [c, e] = two();
+      const base = `b${++id}`;
+      els.push({ type: 'Q', name: `Q${id}`, nodes: [c, base, e], polarity: pick(['npn', 'pnp']), is: 1e-14, bf: log(20, 400), br: log(0.5, 5) },
+        R(`R${++id}`, base, pick(nodes), log(1e3, 1e5)));
+    }
     if (kind === 'C') els.push(C(`C${++id}`, ...two(), log(1e-8, 1e-6)));
     if (kind === 'L') series((n, a, b) => L(`L${n}`, a, b, log(1e-3, 0.1)));
   }

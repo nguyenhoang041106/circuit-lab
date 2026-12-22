@@ -15,6 +15,7 @@ const FIELDS = {
   C: [['value', 'Capacitance (F)', '1u'], ['ic', 'Start voltage (V)', '']],
   L: [['value', 'Inductance (H)', '10m'], ['ic', 'Start current (A)', '']],
   D: [['is', 'Saturation current Is (A)', '1e-14'], ['n', 'Ideality n', '1']],
+  Q: [['bf', 'Current gain β', '100'], ['br', 'Reverse gain βR', '1'], ['is', 'Saturation current Is (A)', '1e-14']],
   OPAMP: [['gain', 'Open-loop gain', '100k'], ['gbw', 'Gain-bandwidth (Hz)', '1M'], ['vpos', 'Upper rail (V)', '15'], ['vneg', 'Lower rail (V)', '-15']],
 };
 
@@ -68,6 +69,11 @@ export function renderProperties(root, part, { onProps, onName }) {
       [['dc', 'Constant (DC)'], ['sine', 'Sine'], ['pulse', 'Pulse / square'], ['step', 'Step']].map(([value, text]) => h('option', { value, selected: value === wave }, text)))));
     for (const [key, label, fallback] of WAVES[wave]) rows.push(textField(key, label, fallback));
     rows.push(textField('acMag', 'AC amplitude', '0'), textField('acPhase', 'AC phase (°)', '0'));
+  }
+  if (part.type === 'Q') {
+    const polarity = part.props.polarity ?? 'npn';
+    rows.push(field('polarity', 'Type', h('select', { id: 'prop-polarity', onchange: (e) => onProps({ ...part.props, polarity: e.target.value }) },
+      [['npn', 'NPN'], ['pnp', 'PNP']].map(([value, text]) => h('option', { value, selected: value === polarity }, text)))));
   }
   for (const [key, label, fallback] of FIELDS[part.type] ?? []) rows.push(textField(key, label, fallback));
   if (part.type === 'GND') rows.push(h('p', { class: 'muted' }, 'The 0 V reference. Every circuit needs one.'));

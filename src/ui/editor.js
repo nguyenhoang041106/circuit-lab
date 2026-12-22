@@ -231,6 +231,7 @@ export class Editor {
     let [dx, dy] = turn([x - part.x, y - part.y], 4 - (part.rot % 4));
     if (part.mirror) dy = -dy;
     const [x1, y1, x2, y2] = part.type === 'OPAMP' ? [-2.4, -2, 2.4, 2]
+      : part.type === 'Q' ? [-1.6, -1.7, 1.5, 1.7]
       : part.type === 'GND' ? [-0.9, 0, 0.9, 1.5]
         : part.type === 'P' ? [-0.5, -1.3, 2.2, 0.5] : [-1.8, -1, 1.8, 1];
     const pad = Math.max(0, slack - 0.4);

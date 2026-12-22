@@ -1,5 +1,5 @@
 import { solveReal } from './linalg.js';
-import { diode, diodeParams, limitJunction, opampParams, opampRegion, limitOpamp, NO_POLE, GMIN } from './devices.js';
+import { diode, diodeParams, limitJunction, opampParams, opampRegion, limitOpamp, bjt, bjtParams, NO_POLE, GMIN } from './devices.js';
 import { valueAt } from './waveforms.js';
 
 const RELTOL = 1e-6;
@@ -25,6 +25,37 @@ export function addBranch(A, n, a, b, k) {
 }
 
 export const voltage = (x, row) => (row < 0 ? 0 : x[row]);
+
+/**
+ * Stamps a transistor linearised at the junction voltages `at`. Pass z = null to
+ * stamp only the slopes (small-signal analysis).
+ */
+export function stampTransistor(A, z, n, [c, b, e], params, at, gmin) {
+  const { sign } = params;
+  const q = bjt(at.vbe, at.vbc, params);
+  const terminals = [
+    [c, q.ic, q.dic],
+    [b, q.ib, q.dib],
+    [e, -(q.ic + q.ib), [-(q.dic[0] + q.dib[0]), -(q.dic[1] + q.dib[1])]],
+  ];
+  for (const [row, current, [gbe, gbc]] of terminals) {
+    if (row < 0) continue;
+    if (b >= 0) A[row * n + b] += gbe + gbc;
+    if (e >= 0) A[row * n + e] -= gbe;
+    if (c >= 0) A[row * n + c] -= gbc;
+    if (z) z[row] -= sign * (current - gbe * at.vbe - gbc * at.vbc);
+  }
+  // The same small leak across both junctions that diodes get.
+  addConductance(A, n, b, e, gmin);
+  addConductance(A, n, b, c, gmin);
+}
+
+/** Junction voltages of a transistor in the solution x, in the NPN sense. */
+export function junctionVoltages(circuit, el, x) {
+  const [c, b, e] = el.nodes.map((node) => voltage(x, circuit.row(node)));
+  const { sign } = bjtParams(el);
+  return { vbe: sign * (b - e), vbc: sign * (b - c) };
+}
 
 /**
  * Builds the linearised system about the device voltages in `state`.
@@ -73,6 +104,9 @@ export function assemble(circuit, context, state) {
         addCurrent(z, a, b, i - g * v);
         break;
       }
+      case 'Q':
+        stampTransistor(A, z, n, el.nodes.map((node) => circuit.row(node)), bjtParams(el), state.get(el.name), gmin);
+        break;
       case 'OPAMP': {
         const out = circuit.row(el.nodes[2]);
         const params = opampParams(el);
@@ -100,7 +134,10 @@ export function assemble(circuit, context, state) {
 
 export function initialDeviceState(circuit) {
   const state = new Map();
-  for (const el of circuit.elements) if (el.type === 'D' || el.type === 'OPAMP') state.set(el.name, 0);
+  for (const el of circuit.elements) {
+    if (el.type === 'D' || el.type === 'OPAMP') state.set(el.name, 0);
+    if (el.type === 'Q') state.set(el.name, { vbe: 0, vbc: 0 });
+  }
   return state;
 }
 
@@ -108,6 +145,15 @@ export function initialDeviceState(circuit) {
 function limitDevices(circuit, x, state, { gainCap = Infinity, reactive }) {
   let limited = false;
   for (const el of circuit.elements) {
+    if (el.type === 'Q') {
+      const wanted = junctionVoltages(circuit, el, x);
+      const old = state.get(el.name);
+      const junction = { is: bjtParams(el).is, n: 1 };
+      const next = { vbe: limitJunction(wanted.vbe, old.vbe, junction), vbc: limitJunction(wanted.vbc, old.vbc, junction) };
+      if (Math.abs(next.vbe - wanted.vbe) > 1e-6 || Math.abs(next.vbc - wanted.vbc) > 1e-6) limited = true;
+      state.set(el.name, next);
+      continue;
+    }
     if (el.type !== 'D' && el.type !== 'OPAMP') continue;
     const wanted = voltage(x, circuit.row(el.nodes[0])) - voltage(x, circuit.row(el.nodes[1]));
     const old = state.get(el.name);

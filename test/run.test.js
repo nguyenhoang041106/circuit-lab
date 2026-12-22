@@ -90,3 +90,30 @@ test('the matrix view multiplies out to the right-hand side', () => {
   });
   assert.ok(s.unknowns.includes('v(out)') && s.unknowns.includes('i(V1)'));
 });
+
+test('the transistor amplifier example is biased in its active region and amplifies', async () => {
+  const { EXAMPLES } = await import('../src/schematic/examples.js');
+  const { schematic } = EXAMPLES.find((e) => e.id === 'common-emitter');
+  const dc = runAnalysis(schematic, { type: 'dc' });
+  // Thevenin bias: 12 V x 10/57 behind 8.2k, less about 0.65 V across the junction, over RE = 1k.
+  assert.ok(dc.dc.i.Q1 > 1.2e-3 && dc.dc.i.Q1 < 1.5e-3, `Ic = ${dc.dc.i.Q1}`);
+  assert.ok(dc.dc.v.out > 8.5 && dc.dc.v.out < 9.5, `collector ${dc.dc.v.out}`);
+  const ac = runAnalysis(schematic, { type: 'ac', start: 1000, stop: 10000, perDecade: 1 });
+  const gain = 10 ** (ac.series.find((s) => s.name === 'v(out)' && s.unit === 'dB').values[0] / 20);
+  const ideal = (2200 * dc.dc.i.Q1) / 0.025865;
+  assert.ok(gain > 0.9 * ideal && gain < 1.01 * ideal, `gain ${gain}, ideal ${ideal}`);
+});
+
+test('with no AC amplitude set, the signal source drives the sweep, not a DC supply listed first', () => {
+  const schematic = {
+    parts: [{ type: 'V', name: 'VCC', x: 0, y: 2, rot: 1, props: { wave: 'dc', dc: '12' } },
+      { type: 'V', name: 'VIN', x: 4, y: 2, rot: 1, props: { wave: 'sine', amplitude: '1' } },
+      { type: 'R', name: 'R1', x: 8, y: 2, rot: 1, props: { value: '1k' } },
+      { type: 'R', name: 'R2', x: 12, y: 2, rot: 1, props: { value: '1k' } },
+      { type: 'GND', name: 'G1', x: 0, y: 4, props: {} }, { type: 'P', name: 'out', x: 8, y: 0, props: {} }],
+    wires: [{ x1: 0, y1: 4, x2: 12, y2: 4 }, { x1: 4, y1: 0, x2: 8, y2: 0 }, { x1: 0, y1: 0, x2: 0, y2: -2 },
+      { x1: 0, y1: -2, x2: 12, y2: -2 }, { x1: 12, y1: -2, x2: 12, y2: 0 }],
+  };
+  const r = runAnalysis(schematic, { type: 'ac', start: 10, stop: 100, perDecade: 1 });
+  assert.match(r.notes.join(' '), /VIN is used as the input/);
+});

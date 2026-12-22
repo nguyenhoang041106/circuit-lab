@@ -75,6 +75,7 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: 104px minma
 .part text { font-size: 0.95px; fill: var(--ink); text-rendering: geometricPrecision; }
 .part text.value { fill: var(--muted); }
 .part .symbol.mark { stroke-width: 0.12; }
+.part .symbol .solid { fill: currentColor; }
 .part text.probe-name { fill: var(--accent); font-weight: 600; }
 .part.selected .symbol { stroke: var(--accent); stroke-width: 0.24; }
 .part.selected text { fill: var(--accent); }

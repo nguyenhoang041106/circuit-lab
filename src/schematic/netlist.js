@@ -142,6 +142,13 @@ function toElement(part, nodes) {
       element.n = number('n', 1);
       if (!(element.is > 0 && element.n > 0)) throw new SimulationError(`${part.name}: Is and n must be greater than zero.`, [part.name]);
       break;
+    case 'Q':
+      element.polarity = props.polarity === 'pnp' ? 'pnp' : 'npn';
+      element.is = number('is', 1e-14);
+      element.bf = number('bf', 100);
+      element.br = number('br', 1);
+      if (!(element.is > 0 && element.bf > 0 && element.br > 0)) throw new SimulationError(`${part.name}: beta and Is must be greater than zero.`, [part.name]);
+      break;
     case 'OPAMP':
       element.gain = number('gain', 1e5);
       element.gbw = number('gbw', 1e6);

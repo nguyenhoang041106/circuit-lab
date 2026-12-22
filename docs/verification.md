@@ -41,6 +41,9 @@ The + input is grounded, so v(out) = -A·v(n). Current balance at n: (Vin - v(n)
 
 With Vin = 0.1 V, R2/R1 = 10, A = 100000: **-0.99989 V**. Driven with 2 V it would want -20 V, so it stops at the -15 V rail, and then v(n) = (2·10 + (-15)·1)/11 = **0.4545 V**.
 
+### Transistor with base-resistor bias
+12 V, RB = 1 MΩ, RC = 4.7 kΩ, β = 100, Is = 1e-14 A. In the active region Ib = (12 - Vbe)/RB and Vbe = Vt·ln(β·Ib/Is + 1); iterating gives Vbe about 0.66 V, Ib about 11.3 µA, Ic about 1.13 mA and a collector near 6.7 V. Small-signal gain from base to collector is -Ic·RC/Vt, about -206. The tests iterate the equation themselves rather than using these rounded figures.
+
 ### RC step
 C·dv/dt = (Vs - v)/R with v(0) = 0 gives v = Vs·(1 - e^(-t/RC)). At t = RC with 5 V: **3.1606 V**.
 
@@ -82,15 +85,19 @@ With feedback fraction β = R2/(R1 + R2) = ½ the capacitor swings between ±β�
 
 `npm run spice` exports the same element list to a SPICE netlist, runs ngspice and compares. Fixed circuits cover diodes, op-amps, inductors, pulses and saturation; random circuits cover combinations nobody would think to write down (seeded, so a failure can be repeated).
 
-The longest run made on 23 December 2026 was `DC_CASES=2000 AC_CASES=600 TRAN_CASES=300 npm run spice`. All passed; the worst differences, relative to the signal's size, were:
+The longest run made on 23 December 2026 was `DC_CASES=2000 AC_CASES=600 TRAN_CASES=300 npm run spice`, with each random family run with and without transistors. All passed; the worst differences, relative to the signal's size, were:
 
-| Analysis | Worst difference |
-|---|---|
-| DC | 9.0e-5 |
-| AC | 1.8e-5 |
-| Transient | 1.6e-3 |
+| Analysis | Without transistors | With transistors |
+|---|---|---|
+| DC | 9.0e-5 | 4.1e-5 |
+| AC | 1.8e-5 | 2.8e-5 |
+| Transient | 8.1e-4 | 2.4e-3 |
+
+An earlier version of that run failed on one transistor circuit (seed 7037, 1.9% off): the time step did not notice sharp bends on nodes without capacitors. It is fixed and covered by a test in `test/tran.test.js`.
 
 The op-amp is exported to ngspice as a behavioural source built from the same equations, so this check confirms that the op-amp model is **solved** correctly. It does not show that the model is a good description of a real op-amp.
+
+Between two computed points the plot draws a straight line. At a very sharp knee that line can be up to about 0.5% of the swing from the true curve, even when the points themselves are much closer.
 
 ## Checking the checks
 Two deliberate mistakes were put in, seen to fail, and removed: flipping the sign of ω in the AC solver failed 3 tests; changing the diode's ideality factor on one side only failed 4 ngspice comparisons.

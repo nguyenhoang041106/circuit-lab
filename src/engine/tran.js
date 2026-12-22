@@ -9,6 +9,9 @@ import { SimulationError } from './errors.js';
 const RELTOL = 5e-6;
 const VOLT_TOL = 1e-6;
 const AMP_TOL = 1e-9;
+// How far a node voltage may stray from "carry on in a straight line" before
+// the step is shortened, as a fraction of its size.
+const BEND = 0.005;
 
 /**
  * Companion models: over one step of length h, a capacitor or inductor is
@@ -104,6 +107,25 @@ function errorRatio(history, candidate, h, euler, peaks, floors) {
   return worst;
 }
 
+/**
+ * The error estimate above only watches capacitors, inductors and op-amp poles.
+ * A node that turns a sharp corner through a diode or transistor has none of
+ * these, so also measure how far each node voltage is from where the last two
+ * points were heading. Returns that distance relative to what is allowed.
+ */
+function bendRatio(previous, time, x, next, solved, peaks) {
+  const reach = (next - time) / (time - previous.t);
+  let largest = 0;
+  for (const peak of peaks) largest = Math.max(largest, peak);
+  let worst = 0;
+  for (let k = 0; k < peaks.length; k++) {
+    const straight = x[k] + (x[k] - previous.x[k]) * reach;
+    const allowed = BEND * Math.max(peaks[k], 0.05 * largest, 1e-3);
+    worst = Math.max(worst, Math.abs(solved[k] - straight) / allowed);
+  }
+  return worst;
+}
+
 /** The longest step that still draws the fastest source smoothly. */
 function maxStep(circuit, tstop, requested) {
   let h = tstop / 1000;
@@ -181,6 +203,9 @@ export function solveTransient(elements, options) {
   let h = hmax / 100;
   let sinceCorner = 0;
   let rejected = 0;
+  const nonlinear = deviceState.size > 0;
+  const nodePeaks = circuit.nodeNames.map((_, k) => Math.abs(x[k]));
+  let previous = null; // the point before the current one, for bendRatio
 
   while (time < tstop) {
     let corner = tstop;
@@ -211,6 +236,16 @@ export function solveTransient(elements, options) {
       continue;
     }
 
+    const bend = nonlinear && previous ? bendRatio(previous, time, x, next, solved.x, nodePeaks) : 0;
+    // A jump that no step can smooth out is accepted once the step is tiny.
+    if (bend > 1 && step > hmax * 1e-3) {
+      h = step * Math.max(0.25, 0.9 / Math.sqrt(bend));
+      rejected++;
+      continue;
+    }
+
+    previous = { t: time, x };
+    nodePeaks.forEach((peak, k) => { nodePeaks[k] = Math.max(peak, Math.abs(solved.x[k])); });
     time = next;
     x = solved.x;
     memory = after;
@@ -220,11 +255,12 @@ export function solveTransient(elements, options) {
     if (history.length > 4) history.shift();
     candidate.values.forEach((value, k) => { peaks[k] = Math.max(peaks[k], Math.abs(value)); });
     sinceCorner++;
-    h = step * Math.min(2, Math.max(0.2, factor));
+    h = step * Math.min(2, Math.max(0.2, factor), bend > 0 ? Math.max(0.5, 0.9 / Math.sqrt(bend)) : 2);
     if (landing && time < tstop) {
       // Sources have a kink here: forget the old curve and start gently.
       sinceCorner = 0;
       history = [candidate];
+      previous = null;
       h = hmax / 100;
     }
     if (t.length > maxPoints) throw new SimulationError(`This run needs more than ${maxPoints} points. Use a shorter stop time.`);

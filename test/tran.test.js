@@ -127,3 +127,22 @@ test('a run that would need too many points is refused', () => {
   assert.throws(() => solveTransient([{ type: 'V', name: 'V1', nodes: ['a', '0'], wave: { type: 'sine', freq: 1e9 } },
     R('R1', 'a', '0', 1)], { tstop: 1, maxPoints: 5000 }), /shorter|points/i);
 });
+
+test('the step shortens at sharp clipping knees, so straight lines between points stay close', () => {
+  // A common-emitter stage driven hard: the collector has no capacitor of its
+  // own, so only its own shape can tell the solver to take shorter steps there.
+  const circuit = [V('VCC', 'vcc', '0', 12), { type: 'V', name: 'V1', nodes: ['in', '0'], wave: { type: 'sine', amplitude: 0.2, freq: 1000 } },
+    C('C1', 'in', 'b', 1e-5), R('R1', 'vcc', 'b', 47e3), R('R2', 'b', '0', 1e4), R('RC', 'vcc', 'c', 2200),
+    { type: 'Q', name: 'Q1', nodes: ['c', 'b', 'e'], polarity: 'npn', bf: 150, br: 2 }, R('RE', 'e', '0', 1000), C('CE', 'e', '0', 1e-4)];
+  const normal = solveTransient(circuit, { tstop: 3e-3 });
+  const fine = solveTransient(circuit, { tstop: 3e-3, maxStep: 1e-7 });
+  let j = 1, worstGap = 0;
+  fine.t.forEach((time, k) => {
+    while (j < normal.t.length - 1 && normal.t[j] < time) j++;
+    const share = (time - normal.t[j - 1]) / (normal.t[j] - normal.t[j - 1]);
+    const chord = normal.v.c[j - 1] + share * (normal.v.c[j] - normal.v.c[j - 1]);
+    worstGap = Math.max(worstGap, Math.abs(chord - fine.v.c[k]));
+  });
+  assert.ok(worstGap < 0.04, `straight lines are ${worstGap} V from the curve`);
+  assert.ok(normal.t.length < 6000, `${normal.t.length} points is wasteful`);
+});

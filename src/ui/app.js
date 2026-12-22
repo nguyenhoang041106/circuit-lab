@@ -14,7 +14,7 @@ import { formatValue, parseValue } from '../schematic/units.js';
 const $ = (id) => document.getElementById(id);
 const STORE = 'circuit-lab:drawing';
 const MODES = [['dc', 'DC'], ['tran', 'Transient'], ['ac', 'Frequency'], ['sweep', 'DC sweep'], ['matrix', 'Matrix']];
-const TOOLS = [['select', 'Select'], ['wire', 'Wire'], ['R', 'Resistor'], ['C', 'Capacitor'], ['L', 'Inductor'], ['V', 'Voltage'], ['I', 'Current'], ['D', 'Diode'], ['OPAMP', 'Op-amp'], ['GND', 'Ground'], ['P', 'Probe']];
+const TOOLS = [['select', 'Select'], ['wire', 'Wire'], ['R', 'Resistor'], ['C', 'Capacitor'], ['L', 'Inductor'], ['V', 'Voltage'], ['I', 'Current'], ['D', 'Diode'], ['Q', 'Transistor'], ['OPAMP', 'Op-amp'], ['GND', 'Ground'], ['P', 'Probe']];
 
 // What each analysis form holds, as typed.
 const form = {
@@ -307,7 +307,7 @@ $('mirror').addEventListener('click', () => editor.mirror());
 $('delete').addEventListener('click', () => editor.remove());
 $('fit').addEventListener('click', () => editor.fit());
 
-const KEYS = { w: 'wire', r: 'R', c: 'C', l: 'L', v: 'V', i: 'I', d: 'D', o: 'OPAMP', g: 'GND', p: 'P', s: 'select' };
+const KEYS = { w: 'wire', r: 'R', c: 'C', l: 'L', v: 'V', i: 'I', d: 'D', q: 'Q', o: 'OPAMP', g: 'GND', p: 'P', s: 'select' };
 
 document.addEventListener('keydown', (event) => {
   if (event.target.closest('input, select, textarea')) return;

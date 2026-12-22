@@ -23,7 +23,7 @@ The divider above gives three equations for v(n1), v(out) and the source current
 
 The system is solved by **Gaussian elimination with partial pivoting**: before clearing each column, the row with the largest entry is moved up, which avoids dividing by zero or by something tiny (`src/engine/linalg.js`).
 
-## Diodes and op-amps: Newton's method
+## Diodes, transistors and op-amps: Newton's method
 A diode's current grows exponentially with voltage, so there is no single matrix. Instead:
 
 1. Guess the diode voltage.
@@ -33,6 +33,9 @@ A diode's current grows exponentially with voltage, so there is no single matrix
 
 A raw Newton step can overshoot badly: on an exponential, a guess of 5 V means a current of about 10⁷⁰ A. So the step on a junction is **limited** to climb logarithmically (the same rule SPICE uses). If it still fails, the solver starts from an easier circuit and walks back to the real one: extra leak conductance (**gmin stepping**), sources turned up from zero (**source stepping**), or op-amp gain raised gradually (**gain stepping**).
 
+## The transistor model
+The Ebers-Moll model: two diode-like junctions (base-emitter and base-collector) whose currents also appear at the third terminal, scaled by the current gains. With the base-emitter junction forward and base-collector reverse you get Ic = β·Ib (active); with both forward, the collector voltage collapses (saturation); with both reverse, nothing flows (cutoff). A PNP is the same with every voltage and current negated. There are no junction capacitances and no Early effect.
+
 ## Time: transient analysis
 A capacitor obeys i = C·dv/dt. Over a small step h the derivative is approximated, which turns the capacitor into a resistor plus a current source that remembers the last step. An inductor is handled the same way. So each time step is just another solve.
 
@@ -40,7 +43,7 @@ Two approximations are used:
 - **Backward Euler** looks only at the previous point. It is very stable but blurs oscillations.
 - **Trapezoidal** averages the slope at both ends. It is far more accurate, but can ring after a sharp edge.
 
-So the solver takes two Euler steps after the start or after any corner of a source, then switches to trapezoidal. The **step size adapts**: it estimates the error from the last few points, shortens the step where the curve bends and lengthens it where the curve is straight. It also lands exactly on each corner of a pulse.
+So the solver takes two Euler steps after the start or after any corner of a source, then switches to trapezoidal. The **step size adapts**: it estimates the error from the last few points, shortens the step where the curve bends and lengthens it where the curve is straight. It also lands exactly on each corner of a pulse, and shortens the step where any node voltage turns sharply (a clipping transistor has no capacitor on its collector to reveal that).
 
 ## Frequency: AC analysis
 First find the DC operating point. Replace each diode by its slope there, its "small-signal resistance" Vt/I. Then, for a sine of angular frequency ω, a capacitor has admittance jωC and an inductor impedance jωL. Solve the same matrix once per frequency with complex numbers. The size of the answer is the gain and its angle is the phase.
@@ -59,7 +62,7 @@ Output = gain × (V+ - V-), delayed by one low-pass pole set by the gain-bandwid
 | `test/` | unit, ngspice and browser tests |
 
 ## Limits worth knowing
-- Parts are ideal: no tolerance, temperature drift, parasitics or breakdown. There are no transistors or zener diodes.
+- Parts are ideal: no tolerance, temperature drift, parasitics or breakdown. There are no MOSFETs or zener diodes, and transistors have no capacitances.
 - The matrix is dense, so the time per solve grows with the cube of the circuit size. That is fine for hand-drawn circuits and wrong for thousands of nodes.
 - Very fast edges with very long runs are refused after 200,000 points.
 
@@ -83,11 +86,14 @@ From the estimated local truncation error, using divided differences of the last
 **How do you know the answers are right?**
 Hand-derived closed forms, bisection for the diode, Kirchhoff and energy checks, and comparison with ngspice on thousands of random circuits. See `verification.md`. The ngspice comparison shows the equations are solved correctly, not that the part models match real parts.
 
-**What was a bug you caught, and how?**
+**What was the hardest bug?**
+Random testing against ngspice found a transistor circuit that was 1.9% off, although with a tiny time step it agreed. The step size was chosen from capacitors and inductors only, so a node that bent sharply through a transistor was sampled too coarsely. The fix also watches how far each node voltage strays from a straight-line prediction.
+
+**What was another bug you caught, and how?**
 The first op-amp model limited the signal before the pole. It was smooth, but it made a comparator move at about 1.5 V/ms instead of several volts per microsecond. Another: an LC circuit drifted slightly more than the test allowed, fixed by tightening the step-size tolerance.
 
 **What would you add next?**
-Transistors and zener diodes (more stamps with Newton), a sparse solver for large circuits, and slew rate on the op-amp.
+MOSFETs, zener diodes and transistor capacitances, a sparse solver for large circuits, and slew rate on the op-amp.
 
 **Can you stamp a new part on a whiteboard?**
 Practise with a resistor and a capacitor: the resistor is the four ±1/R entries above; the capacitor over one backward-Euler step is a conductance C/h in the same four places, plus a current source (C/h)·v_previous pushing into node a.

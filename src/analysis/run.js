@@ -60,7 +60,9 @@ export function runAnalysis(schematic, settings) {
     let input = elements.find((e) => (e.type === 'V' || e.type === 'I') && e.ac?.mag > 0);
     let reference = input?.ac.mag;
     if (!input) {
-      input = elements.find((e) => e.type === 'V') ?? elements.find((e) => e.type === 'I');
+      // A source with a changing waveform is the signal; a DC source is likely the supply.
+      const sources = elements.filter((e) => e.type === 'V' || e.type === 'I');
+      input = sources.find((e) => e.wave.type !== 'dc') ?? sources.find((e) => e.type === 'V') ?? sources[0];
       if (!input) throw new SimulationError('Add a voltage or current source to drive the circuit.');
       driven = elements.map((e) => (e === input ? { ...e, ac: { mag: 1, phase: 0 } } : e));
       reference = 1;
@@ -140,6 +142,6 @@ export function describeSystem(elements) {
     A: Array.from({ length: n }, (_, i) => Array.from(A.slice(i * n, (i + 1) * n))),
     z: Array.from(z),
     x: Array.from(solved.x),
-    linearised: elements.some((e) => e.type === 'D' || e.type === 'OPAMP'),
+    linearised: elements.some((e) => e.type === 'D' || e.type === 'OPAMP' || e.type === 'Q'),
   };
 }

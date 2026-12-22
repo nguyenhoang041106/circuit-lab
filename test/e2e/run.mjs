@@ -295,6 +295,30 @@ await check('the SPICE netlist download runs in ngspice', desktop, async (page) 
   return undefined;
 });
 
+await check('place a transistor by mouse and switch it to PNP', desktop, async (page) => {
+  await page.click('#new');
+  await tool(page, 'Q'); await click(page, [8, 6]);
+  await page.selectOption('#prop-polarity', 'pnp');
+  await setProp(page, 'bf', '250');
+  const part = await page.evaluate(() => window.circuitLab.extract().elements[0]);
+  assert.equal(part.type, 'Q');
+  assert.equal(part.polarity, 'pnp');
+  assert.equal(part.bf, 250);
+  assert.match(await page.locator('#canvas').innerText().catch(() => page.locator('#canvas').textContent()), /PNP/);
+});
+
+await check('transistor amplifier: bias point on screen and a gain of about 100', desktop, async (page) => {
+  await page.selectOption('#examples', 'common-emitter');
+  const data = await csv(page);
+  const out = data['v(out) (V)'], t = data['Time (s)'];
+  const late = out.filter((_, k) => t[k] > 2e-3);
+  const swing = (Math.max(...late) - Math.min(...late)) / 2;
+  assert.ok(swing > 0.4 && swing < 0.75, `5 mV in gave ${swing} V out`);
+  if (shots) await page.screenshot({ path: join(shots, 'common-emitter.png') });
+  await run(page, 'dc');
+  assert.match(await resultsText(page), /Q1\s+1\.\d+ mA/);
+});
+
 // ---------------------------------------------------------------- phone
 
 /** Sends real touch events, including two fingers at once. */

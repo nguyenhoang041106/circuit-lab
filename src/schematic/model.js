@@ -13,6 +13,8 @@ export const PART_TYPES = {
   I: { label: 'Current source', prefix: 'I', pins: TWO_PIN, defaults: { wave: 'dc', dc: '1m' } },
   D: { label: 'Diode', prefix: 'D', pins: TWO_PIN, defaults: { is: '1e-14', n: '1' } },
   OPAMP: { label: 'Op-amp', prefix: 'U', pins: [[-3, 1], [-3, -1], [3, 0]], defaults: { gain: '100k', gbw: '1M', vpos: '15', vneg: '-15' } },
+  // Pins in the order collector, base, emitter.
+  Q: { label: 'Transistor', prefix: 'Q', pins: [[1, -2], [-2, 0], [1, 2]], defaults: { polarity: 'npn', bf: '100', br: '1', is: '1e-14' } },
   GND: { label: 'Ground', prefix: 'G', pins: [[0, 0]], defaults: {} },
   P: { label: 'Probe', prefix: 'out', pins: [[0, 0]], defaults: {} },
 };

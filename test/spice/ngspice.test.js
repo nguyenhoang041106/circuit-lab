@@ -170,3 +170,62 @@ test('transient: random RLC and diode networks', { skip }, (t) => {
   }
   report(t, worst, 1e-2);
 });
+
+const npn = (name, c, b, e, extra = {}) => ({ type: 'Q', name, nodes: [c, b, e], polarity: 'npn', bf: 150, br: 2, ...extra });
+/** A common-emitter stage with divider bias. */
+const commonEmitter = (input) => [V('VCC', 'vcc', '0', 12), input, C('C1', 'in', 'b', 1e-5), R('R1', 'vcc', 'b', 47e3), R('R2', 'b', '0', 1e4),
+  R('RC', 'vcc', 'c', 2200), npn('Q1', 'c', 'b', 'e'), R('RE', 'e', '0', 1000), C('CE', 'e', '0', 1e-4)];
+
+test('DC: common-emitter bias point, NPN and PNP', { skip }, (t) => {
+  const stage = commonEmitter(acIn());
+  const flipped = stage.map((el) => (el.type === 'Q' ? { ...el, polarity: 'pnp' } : el.name === 'VCC' ? V('VCC', 'vcc', '0', -12) : el));
+  report(t, Math.max(compareDC(stage), compareDC(flipped)), 1e-5);
+});
+
+test('DC: saturated transistor switch', { skip }, (t) => {
+  report(t, compareDC([V('V1', 'in', '0', 5), R('RB', 'in', 'b', 1000), V('VCC', 'vcc', '0', 12), R('RC', 'vcc', 'c', 470), npn('Q1', 'c', 'b', '0')]), 1e-5);
+});
+
+test('AC: common-emitter amplifier', { skip }, (t) => {
+  report(t, compareAC(commonEmitter(acIn()), 1, 1e6), 1e-5);
+});
+
+test('transient: common-emitter amplifier driven into clipping', { skip }, (t) => {
+  report(t, compareTran(commonEmitter(drive(sine(0.2, 1000))), 5e-3), 5e-3);
+});
+
+test('DC: random networks with transistors', { skip }, (t) => {
+  const total = count('DC_CASES', 150);
+  let worst = 0;
+  for (let seed = 5000; seed < 5000 + total; seed++) {
+    let difference;
+    try { difference = compareDC(randomCircuit(seed, { transistors: true })); } catch (error) { throw new Error(`seed ${seed}: ${error.message}`); }
+    assert.ok(difference < 1e-4, `seed ${seed}: difference ${difference}`);
+    worst = Math.max(worst, difference);
+  }
+  report(t, worst, 1e-4);
+});
+
+test('AC: random networks with transistors', { skip }, (t) => {
+  const total = count('AC_CASES', 60);
+  let worst = 0;
+  for (let seed = 6000; seed < 6000 + total; seed++) {
+    const difference = compareAC(randomCircuit(seed, { reactive: true, transistors: true }), 10, 1e5);
+    assert.ok(difference < 1e-4, `seed ${seed}: difference ${difference}`);
+    worst = Math.max(worst, difference);
+  }
+  report(t, worst, 1e-4);
+});
+
+test('transient: random networks with transistors', { skip }, (t) => {
+  const total = count('TRAN_CASES', 30);
+  let worst = 0;
+  for (let seed = 7000; seed < 7000 + total; seed++) {
+    const circuit = randomCircuit(seed, { reactive: true, opamps: false, transistors: true, wave: (rnd) => sine(2 + 8 * rnd(), 200 + 800 * rnd()) });
+    let difference;
+    try { difference = compareTran(circuit, 5e-3); } catch (error) { throw new Error(`seed ${seed}: ${error.message}`); }
+    assert.ok(difference < 1e-2, `seed ${seed}: difference ${difference}`);
+    worst = Math.max(worst, difference);
+  }
+  report(t, worst, 1e-2);
+});

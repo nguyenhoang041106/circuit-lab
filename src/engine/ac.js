@@ -1,8 +1,8 @@
 import { compile, checkVoltageLoops } from './circuit.js';
 import { operatingPoint, floatingWarnings } from './dc.js';
 import { nodeVoltages, elementCurrents } from './results.js';
-import { addConductance, addBranch, voltage } from './newton.js';
-import { diode, diodeParams, opampParams, opampRegion, NO_POLE, GMIN } from './devices.js';
+import { addConductance, addBranch, voltage, stampTransistor, junctionVoltages } from './newton.js';
+import { diode, diodeParams, opampParams, opampRegion, bjtParams, NO_POLE, GMIN } from './devices.js';
 import { solveComplex } from './linalg.js';
 import { SimulationError } from './errors.js';
 
@@ -67,6 +67,9 @@ export function solveAC(elements, { frequencies }) {
         addConductance(G, n, a, b, diode(v, diodeParams(el), GMIN).g);
         break;
       }
+      case 'Q':
+        stampTransistor(G, null, n, el.nodes.map((node) => circuit.row(node)), bjtParams(el), junctionVoltages(circuit, el, solved.x), GMIN);
+        break;
       case 'OPAMP': {
         const out = circuit.row(el.nodes[2]);
         const params = opampParams(el);

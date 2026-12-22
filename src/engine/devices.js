@@ -19,6 +19,28 @@ export function diode(v, { is, n }, gmin) {
   return { i: i + gmin * v, g: g + gmin };
 }
 
+export function bjtParams(el) {
+  return { is: el.is ?? 1e-14, bf: el.bf ?? 100, br: el.br ?? 1, sign: el.polarity === 'pnp' ? -1 : 1 };
+}
+
+/**
+ * Ebers-Moll transistor in "transport" form. Voltages are given in the NPN
+ * sense (a PNP has all its voltages and currents negated by the caller).
+ * Returns the currents into collector and base, each with its slopes
+ * [d/dvbe, d/dvbc].
+ */
+export function bjt(vbe, vbc, { is, bf, br }) {
+  const junction = { is, n: 1 };
+  const forward = diode(vbe, junction, 0);
+  const reverse = diode(vbc, junction, 0);
+  return {
+    ic: forward.i - reverse.i * (1 + 1 / br),
+    ib: forward.i / bf + reverse.i / br,
+    dic: [forward.g, -reverse.g * (1 + 1 / br)],
+    dib: [forward.g / bf, reverse.g / br],
+  };
+}
+
 /** The SPICE "pnjlim" rule: a junction voltage may only climb the exponential logarithmically. */
 export function limitJunction(vNew, vOld, { is, n }) {
   const nvt = n * VT;

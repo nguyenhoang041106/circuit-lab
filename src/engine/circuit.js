@@ -2,7 +2,7 @@ import { SimulationError } from './errors.js';
 
 export const GROUND = '0';
 
-const PIN_COUNT = { R: 2, C: 2, L: 2, V: 2, I: 2, D: 2, OPAMP: 3 };
+const PIN_COUNT = { R: 2, C: 2, L: 2, V: 2, I: 2, D: 2, OPAMP: 3, Q: 3 };
 
 /**
  * Checks a list of elements and numbers the unknowns of the MNA system:
@@ -90,6 +90,7 @@ export function floatingNodes(circuit) {
   for (const el of circuit.elements) {
     if (el.type === 'R' || el.type === 'L' || el.type === 'V' || el.type === 'D') set.join(el.nodes[0], el.nodes[1]);
     if (el.type === 'OPAMP') set.join(el.nodes[2], GROUND);
+    if (el.type === 'Q') { set.join(el.nodes[0], el.nodes[1]); set.join(el.nodes[1], el.nodes[2]); }
   }
   return circuit.nodeNames.filter((n) => set.find(n) !== set.find(GROUND));
 }

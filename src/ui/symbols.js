@@ -15,6 +15,12 @@ const BODIES = {
   V: () => [...leads(-1.1, 1.1), s('circle', { cx: 0, cy: 0, r: 1.1 })],
   I: () => [...leads(-1.1, 1.1), s('circle', { cx: 0, cy: 0, r: 1.1 }), line(-0.6, 0, 0.6, 0), path('M0.15 -0.35L0.65 0L0.15 0.35', { class: 'thin' })],
   OPAMP: () => [path('M-2 -2L2 0L-2 2Z'), line(-3, -1, -2, -1), line(-3, 1, -2, 1), line(2, 0, 3, 0)],
+  Q: (part) => [
+    line(-2, 0, -0.7, 0), line(-0.7, -1, -0.7, 1),
+    path('M-0.7 -0.45L1 -1.3V-2M-0.7 0.45L1 1.3V2'),
+    // The arrow sits on the emitter: out of the base for NPN, into it for PNP.
+    path(part.props.polarity === 'pnp' ? 'M-0.35 0.62L-0.06 1.04L0.16 0.6Z' : 'M0.65 1.12L0.14 1.14L0.36 0.7Z', { class: 'solid' }),
+  ],
   GND: () => [line(0, 0, 0, 0.7), line(-0.8, 0.7, 0.8, 0.7), line(-0.5, 1.05, 0.5, 1.05), line(-0.2, 1.4, 0.2, 1.4)],
   P: () => [s('circle', { cx: 0, cy: 0, r: 0.32, class: 'probe-dot' })],
 };
@@ -38,6 +44,7 @@ export function caption(part) {
       if (p.wave === 'step') return `step to ${show(p.v2 ?? '5', unit)}`;
       return show(p.dc ?? '0', unit);
     }
+    case 'Q': return `${p.polarity === 'pnp' ? 'PNP' : 'NPN'} β=${p.bf ?? '100'}`;
     default: return '';
   }
 }
@@ -47,7 +54,7 @@ export function drawPart(part) {
   const rot = part.rot ?? 0;
   const transform = `rotate(${rot * 90})${part.mirror ? ' scale(1 -1)' : ''}`;
   const group = s('g', { transform: `translate(${part.x} ${part.y})` });
-  group.append(s('g', { transform, class: 'symbol' }, BODIES[part.type]()));
+  group.append(s('g', { transform, class: 'symbol' }, BODIES[part.type](part)));
 
   // Polarity marks are drawn as strokes: they turn with the part but stay upright.
   const mark = (dx, dy, plus) => {
@@ -65,6 +72,15 @@ export function drawPart(part) {
     group.append(s('text', { x: 0.4, y: 2.4, class: 'name', 'text-anchor': 'middle' }, part.name));
   } else if (part.type === 'P') {
     group.append(s('text', { x: 0.45, y: -0.55, class: 'probe-name' }, part.name));
+  } else if (part.type === 'Q') {
+    // Beside the body, on the side away from the base lead.
+    const left = rot === 2;
+    const x = left ? -1.45 : 1.45;
+    const anchor = left ? 'end' : 'start';
+    group.append(
+      s('text', { x, y: -0.25, 'text-anchor': anchor, class: 'name' }, part.name),
+      s('text', { x, y: 0.85, 'text-anchor': anchor, class: 'value' }, caption(part)),
+    );
   } else if (part.type !== 'GND') {
     const value = caption(part);
     const vertical = rot % 2 === 1;
