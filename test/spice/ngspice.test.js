@@ -7,6 +7,7 @@ import { ngspice, hasNgspice } from './ngspice.js';
 import { randomCircuit } from './random.js';
 import { R, C, L, V, D, U } from '../helpers.js';
 
+const Q = (name, c, b, e) => ({ type: 'Q', name, nodes: [c, b, e] });
 const skip = !hasNgspice() && 'ngspice is not installed';
 const count = (name, fallback) => Number(process.env[name] ?? fallback);
 
@@ -49,10 +50,10 @@ const interpolate = (t, values, time) => {
 };
 
 /** Worst difference over time, relative to the largest swing in the circuit. */
-function compareTran(elements, tstop, { zero = false, nodes, fineness = 5000 } = {}) {
+function compareTran(elements, tstop, { zero = false, nodes, fineness = 5000, options } = {}) {
   const step = tstop / fineness;
   const mine = solveTransient(elements, { tstop, start: zero ? 'zero' : 'op', maxStep: tstop / 2000 });
-  const ref = ngspice(elements, `tran ${step} ${tstop} 0 ${step}${zero ? ' uic' : ''}`);
+  const ref = ngspice(elements, `tran ${step} ${tstop} 0 ${step}${zero ? ' uic' : ''}`, options);
   const names = nodes ?? Object.keys(mine.v).filter((n) => n !== '0');
   let scale = 1e-3;
   for (const node of names) for (const value of mine.v[node]) scale = Math.max(scale, Math.abs(value));
@@ -135,6 +136,41 @@ test('transient: relaxation oscillator period', { skip }, (t) => {
   };
   const a = period(mine.t, mine.v.o), b = period(ref.time, ref[`v(${ref.deck.node('o')})`]);
   report(t, Math.abs(a - b) / b, 5e-3);
+});
+
+test('transient: RC network driven by pulses and a step', { skip }, (t) => {
+  const worst = compareTran([V('V1', 'in', '0', 0, { wave: { type: 'pulse', v1: 0, v2: 5, delay: 2e-4, rise: 1e-6, fall: 1e-6, width: 4e-4, period: 1e-3 } }),
+    R('R1', 'in', 'a', 1000), C('C1', 'a', '0', 100e-9), R('R2', 'a', 'b', 2200),
+    V('V2', 'c', '0', 0, { wave: { type: 'step', v1: 0, v2: 3, time: 1.5e-3, rise: 1e-6 } }), R('R3', 'c', 'b', 4700), C('C2', 'b', '0', 220e-9)], 3e-3, { zero: true });
+  t.diagnostic(`worst difference ${worst.toExponential(2)} (limit 0.002)`);
+  assert.ok(worst < 0.002, `${worst}`);
+});
+
+// Where a diode cuts off an inductor, ngspice's default trapezoidal rule rings,
+// so this is compared against its Gear method. At the harness's usual very tight
+// tolerances ngspice gives up on this circuit and the next, so both are loosened.
+test('transient: diode, inductor and capacitor supply filter', { skip }, (t) => {
+  const worst = compareTran([V('V1', 'in', '0', 0, { wave: { type: 'sine', amplitude: 12, freq: 50 } }), D('D1', 'in', 'x'), L('L1', 'x', 'o', 10e-3),
+    C('C1', 'o', '0', 1000e-6), R('R1', 'o', '0', 100)], 0.06, { zero: true, nodes: ['o'], options: 'method=gear maxord=2 reltol=1e-5 vntol=1e-6 abstol=1e-12' });
+  t.diagnostic(`worst difference ${worst.toExponential(2)} (limit 0.005)`);
+  assert.ok(worst < 0.005, `${worst}`);
+});
+
+test('transient: astable multivibrator period', { skip }, (t) => {
+  const elements = [V('VCC', 'vcc', '0', 5), R('Rc1', 'vcc', 'c1', 1000), R('Rc2', 'vcc', 'c2', 1000),
+    R('Rb1', 'vcc', 'b1', 47000), R('Rb2', 'vcc', 'b2', 47000), C('C1', 'c1', 'b2', 100e-9), C('C2', 'c2', 'b1', 100e-9, 0.5),
+    Q('Q1', 'c1', 'b1', '0'), Q('Q2', 'c2', 'b2', '0')];
+  const period = (time, values) => {
+    const edges = [];
+    for (let k = 1; k < values.length; k++) if (values[k - 1] < 2.5 && values[k] >= 2.5) edges.push(time[k]);
+    assert.ok(edges.length >= 5, `${edges.length} cycles`);
+    return (edges.at(-1) - edges[1]) / (edges.length - 2);
+  };
+  const mine = solveTransient(elements, { tstop: 40e-3, start: 'zero' });
+  const ref = ngspice(elements, 'tran 2e-6 40e-3 0 2e-6 uic', 'reltol=1e-3 vntol=1e-6 abstol=1e-12');
+  const difference = Math.abs(period(mine.t, mine.v.c1) / period(ref.time, ref[`v(${ref.deck.node('c1')})`]) - 1);
+  t.diagnostic(`worst difference ${difference.toExponential(2)} (limit 0.01)`);
+  assert.ok(difference < 0.01, `${difference}`);
 });
 
 test('DC: random resistor, source, diode and op-amp networks', { skip }, (t) => {

@@ -9,13 +9,13 @@ export function hasNgspice() {
   try { execFileSync('ngspice', ['-v'], { stdio: 'ignore' }); return true; } catch { return false; }
 }
 
-export function ngspice(elements, command) {
+export function ngspice(elements, command, options = 'reltol=1e-6 vntol=1e-9 abstol=1e-13') {
   const deck = toSpice(elements);
   const dir = mkdtempSync(join(tmpdir(), 'cl-'));
   try {
     const raw = join(dir, 'out.raw');
     const text = ['circuit-lab cross-check', ...deck.lines,
-      '.options reltol=1e-6 vntol=1e-9 abstol=1e-13',
+      `.options ${options}`,
       '.control', 'set filetype=ascii', command, `write ${raw} all`, '.endc', '.end', ''].join('\n');
     writeFileSync(join(dir, 'deck.cir'), text);
     const log = execFileSync('ngspice', ['-b', 'deck.cir'], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
