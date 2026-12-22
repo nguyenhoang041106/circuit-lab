@@ -412,8 +412,39 @@ await check('arrow keys can carry a part across others and back without joining 
   const before = await elements(page);
   await click(page, [5, 0]);
   await page.focus('#canvas');
-  for (let k = 0; k < 6; k++) await page.keyboard.press('ArrowRight');
-  for (let k = 0; k < 6; k++) await page.keyboard.press('ArrowLeft');
+  // Far enough to pass over the pins and wires to its right.
+  for (let k = 0; k < 12; k++) await page.keyboard.press('ArrowRight');
+  for (let k = 0; k < 12; k++) await page.keyboard.press('ArrowLeft');
+  assert.deepEqual(await elements(page), before);
+});
+
+await check('a part that cannot go in series says at once that it is shorted', desktop, async (page) => {
+  await drawDivider(page);
+  await tool(page, 'R'); await click(page, [8, 6]); // the ground symbol sits between its pins
+  assert.match(await page.locator('#hint').innerText(), /shorted/);
+});
+
+await check('a move that joins pins says so', desktop, async (page) => {
+  await page.selectOption('#examples', 'divider');
+  await click(page, [5, 0]);
+  await page.focus('#canvas');
+  for (let k = 0; k < 7; k++) await page.keyboard.press('ArrowRight');
+  assert.match(await page.locator('#hint').innerText(), /changed which pins are connected/);
+});
+
+await check('undo during a run of moves neither hides a short nor keeps it', desktop, async (page) => {
+  await page.selectOption('#examples', 'divider');
+  const before = await elements(page);
+  await click(page, [5, 0]);
+  await page.focus('#canvas');
+  for (let k = 0; k < 8; k++) await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Control+z'); // back to the step that joins pins
+  assert.notDeepEqual(await elements(page), before);
+  assert.match(await page.locator('#hint').innerText(), /changed which pins are connected/);
+  // Undo clears the selection, and R1 now lies over other wiring, so select it directly.
+  await page.evaluate(() => { const { editor } = window.circuitLab; editor.select({ kind: 'part', index: editor.schematic.parts.findIndex((p) => p.name === 'R1') }); });
+  await page.focus('#canvas');
+  for (let k = 0; k < 3; k++) await page.keyboard.press('ArrowRight');
   assert.deepEqual(await elements(page), before);
 });
 

@@ -265,22 +265,46 @@ export function connectionsChanged(before, after) {
 }
 
 /**
- * Adds a part. A two-pin part whose pins both fall on one straight wire is
- * meant to go in series, so the wire between them is cut out.
+ * Adds a part. A two-pin part put on a straight stretch of wire goes in series
+ * with it: the wire between its pins is taken out. Where something else joins
+ * between the pins, the wire stays, since taking it out would cut that off.
  */
 export function insertPart(schematic, part) {
   const pins = pinsOf(part);
   const parts = [...schematic.parts, part];
-  if (pins.length !== 2) return { parts, wires: schematic.wires };
-  const covers = (w, p) => onSegment(p, w) || ends(w).some((q) => key(q) === key(p));
+  const unchanged = { parts, wires: schematic.wires };
+  if (pins.length !== 2) return unchanged;
+  // `along` is the axis the pins lie on, `across` the other.
+  const along = pins[0][1] === pins[1][1] ? 0 : 1;
+  const across = 1 - along;
+  const line = pins[0][across];
+  const [lo, hi] = pins.map((p) => p[along]).sort((a, b) => a - b);
+  const span = (w) => ends(w).map((p) => p[along]).sort((a, b) => a - b);
+  const under = (w) => ends(w).every((p) => p[across] === line) && span(w)[0] < hi && span(w)[1] > lo;
+  const inLine = schematic.wires.filter(under);
+
+  // Do the wires in line join the two pins?
+  let reached = lo;
+  for (const [from, to] of inLine.map(span).sort((a, b) => a[0] - b[0])) if (from <= reached) reached = Math.max(reached, to);
+  if (reached < hi) return unchanged;
+
+  const inside = (p) => p[across] === line && p[along] > lo && p[along] < hi;
+  const attached = [
+    ...schematic.parts.flatMap(pinsOf),
+    ...schematic.wires.filter((w) => !under(w)).flatMap(ends),
+  ];
+  if (attached.some(inside)) return unchanged;
+
+  const at = (value) => (along === 0 ? [value, line] : [line, value]);
   const wires = schematic.wires.flatMap((w) => {
-    if (!pins.every((p) => covers(w, p))) return [w];
-    const [a, b] = pins;
-    const nearFirst = (p) => Math.abs(p[0] - w.x1) + Math.abs(p[1] - w.y1);
-    const [near, far] = nearFirst(a) <= nearFirst(b) ? [a, b] : [b, a];
-    return tidyWires([{ x1: w.x1, y1: w.y1, x2: near[0], y2: near[1] }, { x1: far[0], y1: far[1], x2: w.x2, y2: w.y2 }]);
+    if (!under(w)) return [w];
+    const [from, to] = span(w);
+    const kept = [];
+    if (from < lo) kept.push([at(from), at(lo)]);
+    if (to > hi) kept.push([at(hi), at(to)]);
+    return kept.map(([[x1, y1], [x2, y2]]) => ({ x1, y1, x2, y2 }));
   });
-  return { parts, wires };
+  return { parts, wires: tidyWires(wires) };
 }
 
 export const moveParts = (schematic, indices, dx, dy) =>

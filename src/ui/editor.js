@@ -3,7 +3,7 @@ import { s } from './dom.js';
 import { drawPart } from './symbols.js';
 import { PART_TYPES, pinsOf, nextName, turn } from '../schematic/model.js';
 import { routeWire, moveParts, transformPart, insertPart, connectionsChanged, removeAt, tidyWires } from '../schematic/edit.js';
-import { onSegment } from '../schematic/netlist.js';
+import { onSegment, extractNetlist } from '../schematic/netlist.js';
 
 const UNIT = 12; // screen pixels per grid unit at zoom 1
 
@@ -19,6 +19,7 @@ export class Editor {
     this.view = { x: -6, y: -8, scale: UNIT };
     this.past = [];
     this.future = [];
+    this.runs = new WeakMap(); // drawing -> the run of moves that made it
     this.pointers = new Map();
     this.gesture = null;
     this.pending = null; // start point of a wire being drawn
@@ -80,6 +81,9 @@ export class Editor {
     this.pending = null;
     this.render();
     this.onChange(this.schematic);
+    // A step inside a run of moves may have joined pins; keep saying so.
+    const run = this.runs.get(this.schematic);
+    if (run) this.warnIfRejoined(run.origin, this.schematic, run.index);
   }
 
   undo() { this.step(this.past, this.future); }
@@ -135,13 +139,14 @@ export class Editor {
   transform({ dx = 0, dy = 0, turns = 0, flip = false }) {
     if (this.selection?.kind !== 'part') return;
     const { index } = this.selection;
-    const run = this.series;
-    const continuing = run?.result === this.schematic && run.index === index;
+    const run = this.runs.get(this.schematic);
+    const continuing = run?.index === index;
     const origin = continuing ? run.origin : this.schematic;
     const before = continuing ? run.total : { dx: 0, dy: 0, turns: 0, flip: false };
     const total = { dx: before.dx + dx, dy: before.dy + dy, turns: (before.turns + turns) % 4, flip: before.flip !== flip };
     const result = transformPart(origin, index, total);
-    this.series = { index, origin, total, result };
+    // Kept against the drawing itself, so that Undo goes back into the run.
+    this.runs.set(result, { index, origin, total });
     this.commit(result);
     this.warnIfRejoined(origin, result, index);
     this.onSelect(this.selection);
@@ -174,6 +179,10 @@ export class Editor {
     this.commit(insertPart(this.schematic, part));
     this.onTool?.('select');
     this.select({ kind: 'part', index: this.schematic.parts.length - 1 });
+    const nodes = extractNetlist(this.schematic).elements.find((el) => el.name === part.name)?.nodes;
+    if (nodes?.length === 2 && nodes[0] === nodes[1]) {
+      this.onHint(`${part.name} is shorted by the wire under it. Move it to a stretch of wire that nothing else joins.`);
+    }
   }
 
   // ---------------------------------------------------------------- view
