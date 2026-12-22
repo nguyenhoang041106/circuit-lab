@@ -135,18 +135,40 @@ function bendRatio(previous, time, x, next, solved, peaks) {
 /**
  * With no bandwidth limit an op-amp with positive feedback also has a balance
  * point between the rails that no real circuit would stay at: nudging its
- * output equation upwards moves the output down.
+ * output equation upwards moves the output down. Returns which of the ideal
+ * op-amps sit on one.
  */
-function unstable(circuit, context, state, ideal) {
-  return ideal.some((el) => {
+function balanced(circuit, context, state, ideal) {
+  return ideal.flatMap((el, index) => {
     const params = opampParams(el);
-    if (opampRegion(state.get(el.name), params, NO_POLE) !== 0) return false;
+    if (opampRegion(state.get(el.name), params, NO_POLE) !== 0) return [];
     const { A, z, n } = assemble(circuit, context, state);
     z.fill(0);
     z[circuit.branchIndex.get(el.name)] = 1;
     const response = solveReal(A, z, n);
-    return response !== null && voltage(response, circuit.row(el.nodes[2])) < 0;
+    return response !== null && voltage(response, circuit.row(el.nodes[2])) < 0 ? [index] : [];
   });
+}
+
+/**
+ * Ways to restart the ideal op-amps from their rails, changing as few as will
+ * do so that one latched elsewhere in the drawing is left alone. Each is a list
+ * of [op-amp, rail].
+ */
+function reseedings(rails, count) {
+  // The other rail for a saturated op-amp; either one otherwise.
+  const options = (k) => (rails[k] ? [-rails[k]] : [1, -1]);
+  const choose = (from, size) => {
+    if (!size) return [[]];
+    const found = [];
+    for (let k = from; k <= count - size; k++) {
+      for (const rest of choose(k + 1, size - 1)) for (const rail of options(k)) found.push([[k, rail], ...rest]);
+    }
+    return found;
+  };
+  if (count <= 4) return Array.from({ length: count }, (_, size) => choose(0, size + 1)).flat();
+  // Too many for every combination: one at a time, then all together.
+  return [...choose(0, 1), ...[1, -1].map((rail) => rails.map((_, k) => [k, rail]))];
 }
 
 /**
@@ -155,22 +177,33 @@ function unstable(circuit, context, state, ideal) {
  * success. Returns the solution vector or null.
  */
 function solveInstant(circuit, context, state, start, ideal) {
-  const attempt = (rails) => {
+  let stuck = []; // op-amps the last attempt left balanced
+  const attempt = (seeds) => {
     const trial = new Map(state);
-    rails.forEach((rail, k) => trial.set(ideal[k].name, rail));
+    for (const [k, rail] of seeds) trial.set(ideal[k].name, rail);
     const solved = newton(circuit, context, { state: trial, start, maxIterations: 50 });
-    if (!solved || unstable(circuit, context, trial, ideal)) return null;
+    if (!solved) return null;
+    stuck = balanced(circuit, context, trial, ideal);
+    if (stuck.length) return null;
     for (const [name, value] of trial) state.set(name, value);
     return solved.x;
   };
   let found = attempt([]);
   if (found || !ideal.length) return found;
-  // Every combination for a few op-amps, otherwise all high or all low.
-  const count = ideal.length <= 4 ? 2 ** ideal.length : 2;
-  for (let choice = 0; !found && choice < count; choice++) {
-    found = attempt(ideal.map((_, k) => (ideal.length <= 4 ? (choice >> k) & 1 : choice) ? -1 : 1));
+  const rails = ideal.map((el) => opampRegion(state.get(el.name), opampParams(el), NO_POLE));
+  // First only the op-amps that are balanced, on the side they were and then the other.
+  const these = stuck;
+  if (these.length) {
+    for (const side of [1, -1]) {
+      found = attempt(these.map((k) => [k, side * (rails[k] || 1)]));
+      if (found) return found;
+    }
   }
-  return found;
+  for (const seeds of reseedings(rails, ideal.length)) {
+    found = attempt(seeds);
+    if (found) return found;
+  }
+  return null;
 }
 
 /** The longest step that still draws the fastest source smoothly. */
@@ -222,8 +255,10 @@ export function solveTransient(elements, options) {
       if (el.type === 'OPAMP') memory.set(el.name, { v: voltage(x, circuit.row(el.nodes[2])), dv: 0 });
     }
   } else {
-    // An instant so short that stored charge and flux cannot change.
-    const instant = tstop * 1e-9;
+    // An instant so short that stored charge and flux cannot change, and no
+    // source has begun to move.
+    let instant = tstop * 1e-9;
+    for (const el of circuit.elements) if (el.wave) instant = Math.min(instant, nextBreakpoint(el.wave, 0) * 1e-6);
     deviceState = initialDeviceState(circuit);
     const first = solveInstant(circuit, { time: 0, reactive: companion(memory, instant, true) }, deviceState, undefined, ideal);
     if (!first) throw new SimulationError('No consistent starting point was found.');

@@ -192,3 +192,42 @@ test('an astable with a large supply current gets through every flip', () => {
   const expected = Math.log((2 * vcc - 0.85) / (vcc - 0.75)) * rb * (c1 + c2);
   assert.ok(Math.abs(measured - expected) < 0.02 * expected, `period ${measured}, expected ${expected}`);
 });
+
+const pulseAt = (delay) => ({ type: 'pulse', v1: 0, v2: 10, delay, rise: 1e-5, fall: 1e-5, width: 1e-3, period: 1 });
+/** Ideal relaxation oscillator: its period is 2 R C ln 3. */
+const relaxation = (n, c) => [U(`U${n}`, `p${n}`, `m${n}`, `o${n}`, { gbw: 0 }), R(`R${n}`, `o${n}`, `m${n}`, 1e4),
+  C(`C${n}`, `m${n}`, '0', c, 0.1), R(`Ra${n}`, `o${n}`, `p${n}`, 1e4), R(`Rb${n}`, `p${n}`, '0', 1e4)];
+const periodOf = (t, values) => {
+  const edges = [];
+  for (let k = 1; k < values.length; k++) if (values[k - 1] < 0 && values[k] >= 0) edges.push(t[k]);
+  return (edges.at(-1) - edges[1]) / (edges.length - 2);
+};
+
+test('a switching op-amp leaves a latched one elsewhere alone', () => {
+  // UA is pushed low by one pulse and its hysteresis holds it there, while UB
+  // keeps switching with a sine in a separate circuit.
+  const { t, v } = solveTransient([V('VA', 'ina', '0', pulseAt(1e-3)), U('UA', 'pa', 'ina', 'oa', { gbw: 0 }),
+    R('A1', 'oa', 'pa', 1e4), R('A2', 'pa', '0', 1e4), V('VB', 'inb', '0', sine(10, 100)), U('UB', 'pb', 'inb', 'ob', { gbw: 0 }),
+    R('B1', 'ob', 'pb', 1e4), R('B2', 'pb', '0', 1e4)], { tstop: 30e-3, start: 'zero' });
+  const after = v.oa.filter((_, k) => t[k] > 2.5e-3);
+  assert.ok(largest(after) < -14, `the latched output reaches ${largest(after)} V`);
+});
+
+test('several unrelated ideal oscillators each keep their own period', () => {
+  const capacitors = [100e-9, 137e-9, 174e-9, 211e-9, 248e-9];
+  const started = Date.now();
+  const { t, v } = solveTransient(capacitors.flatMap((c, k) => relaxation(k + 1, c)), { tstop: 20e-3, start: 'zero' });
+  capacitors.forEach((c, k) => {
+    const expected = 2 * 1e4 * c * Math.log(3);
+    const measured = periodOf(t, v[`o${k + 1}`]);
+    assert.ok(Math.abs(measured - expected) < 0.01 * expected, `oscillator ${k + 1}: ${measured} s, expected ${expected} s`);
+  });
+  assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`);
+});
+
+test('a step source starts from its first level however long the run is', () => {
+  const step = { type: 'pulse', v1: 0, v2: 5, delay: 0, rise: 1e-9, fall: 1e-9, width: 100, period: 0 };
+  const { v, i } = solveTransient([V('V1', 'a', '0', step), C('C1', 'a', '0', 1e-6), R('R1', 'a', '0', 1000)], { tstop: 10, start: 'zero' });
+  assert.ok(Math.abs(v.a[0]) < 1e-4, `v(a) starts at ${v.a[0]} V`);
+  assert.ok(Math.abs(v.a.at(-1) - 5) < 1e-9);
+});
