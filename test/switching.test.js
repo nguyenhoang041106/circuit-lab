@@ -164,7 +164,7 @@ test('a transistor switching an inductor from a 100 V supply runs to the end', (
   const tstop = 0.00017801047789207122;
   const period = tstop / 20;
   const drive = { type: 'pulse', v1: 0, v2: 5, delay: 0, rise: period / 100, fall: period / 100, width: period * 0.4, period };
-  const { t, v, i } = solveTransient([V('VCC', 'v', '0', 100), V('V1', 'in', '0', drive), R('RB', 'in', 'b', 1000),
+  const { t, v, i, strayed } = solveTransient([V('VCC', 'v', '0', 100), V('V1', 'in', '0', drive), R('RB', 'in', 'b', 1000),
     Q('Q1', 'c', 'b', '0'), L('L1', 'v', 'c', 0.0010339109085886497), D('D1', 'c', 'k'), C('C1', 'k', 'v', 1e-5), R('R1', 'k', 'v', 21.88426335606097)],
   { tstop, start: 'zero' });
   assert.ok(Math.abs(t.at(-1) - tstop) < 1e-12);
@@ -174,6 +174,8 @@ test('a transistor switching an inductor from a 100 V supply runs to the end', (
   assert.ok(Math.abs(peak - (100 * onTime) / 0.0010339) < 0.02 * peak, `first peak ${peak} A`);
   // The diode never lets the collector rise far above the snubber capacitor.
   assert.ok(largest(v.c.map((value, k) => value - v.k[k])) < 1);
+  // Nothing here has positive feedback, so no stray capacitance is called for.
+  assert.equal(strayed, 0);
 });
 
 test('an astable with a large supply current gets through every flip', () => {
@@ -181,7 +183,7 @@ test('an astable with a large supply current gets through every flip', () => {
   // has to be raised before any step the solver can take resolves it.
   const vcc = 18.658919050227688, rc = 563.7773104676927, rb = 32738.730792364233;
   const c1 = 0.000003894801266354817, c2 = 0.000003840145217606585;
-  const { t, v } = solveTransient([V('VCC', 'v', '0', vcc), R('Rc1', 'v', 'c1', rc), R('Rc2', 'v', 'c2', rc),
+  const { t, v, strayed } = solveTransient([V('VCC', 'v', '0', vcc), R('Rc1', 'v', 'c1', rc), R('Rc2', 'v', 'c2', rc),
     R('Rb1', 'v', 'b1', rb), R('Rb2', 'v', 'b2', rb), C('C1', 'c1', 'b2', c1), C('C2', 'c2', 'b1', c2, 0.5),
     Q('Q1', 'c1', 'b1', '0'), Q('Q2', 'c2', 'b2', '0')], { tstop: 1.0200868011915971, start: 'zero' });
   const rises = [];
@@ -191,6 +193,8 @@ test('an astable with a large supply current gets through every flip', () => {
   // Each base swings from about -(Vcc - Vbe - Vce) back up to Vbe on its own RC.
   const expected = Math.log((2 * vcc - 0.85) / (vcc - 0.75)) * rb * (c1 + c2);
   assert.ok(Math.abs(measured - expected) < 0.02 * expected, `period ${measured}, expected ${expected}`);
+  // It is in the circuit for the jumps only.
+  assert.ok(strayed > 0 && strayed < t.length / 2, `${strayed} of ${t.length} steps`);
 });
 
 const pulseAt = (delay) => ({ type: 'pulse', v1: 0, v2: 10, delay, rise: 1e-5, fall: 1e-5, width: 1e-3, period: 1 });

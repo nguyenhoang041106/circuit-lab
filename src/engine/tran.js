@@ -291,6 +291,7 @@ export function solveTransient(elements, options) {
   let h = hmax / 100;
   let sinceCorner = 0;
   let rejected = 0;
+  let strayed = 0; // accepted steps that needed the stray capacitance
   const nonlinear = deviceState.size > 0;
   const nodePeaks = circuit.nodeNames.map((_, k) => Math.abs(x[k]));
   let previous = null; // the point before the current one, for bendRatio
@@ -365,6 +366,7 @@ export function solveTransient(elements, options) {
     memory = after;
     deviceState = state;
     record(time);
+    if (stray) strayed++;
     history.push(candidate);
     if (history.length > 4) history.shift();
     candidate.values.forEach((value, k) => { peaks[k] = Math.max(peaks[k], Math.abs(value)); });
@@ -383,5 +385,5 @@ export function solveTransient(elements, options) {
     }
     if (t.length > maxPoints) throw new SimulationError(`This run needs more than ${maxPoints} points. Use a shorter stop time.`);
   }
-  return { t, v, i, warnings: floatingWarnings(circuit, { capacitorsConduct: start === 'zero' }), rejected };
+  return { t, v, i, warnings: floatingWarnings(circuit, { capacitorsConduct: start === 'zero' }), rejected, strayed };
 }
