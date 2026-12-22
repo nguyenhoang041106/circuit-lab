@@ -140,3 +140,11 @@ test('every node satisfies Kirchhoff current law in a mixed circuit', () => {
   }
   for (const [node, total] of Object.entries(sum)) if (node !== '0') close(total, 0, 1e-9, node);
 });
+
+test('a node or part may have any allowed name, including ones JavaScript treats specially', () => {
+  for (const name of ['__proto__', 'constructor', 'toString']) {
+    const r = solveDC([V('V1', name, '0', 5), R(name, name, '0', 1000)]);
+    close(r.v[name], 5, 1e-9, name);
+    close(r.i[name], 0.005, 1e-9, name);
+  }
+});

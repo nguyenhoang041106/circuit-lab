@@ -3,9 +3,8 @@ import { valueAt } from './waveforms.js';
 import { voltage } from './newton.js';
 
 export function nodeVoltages(circuit, x) {
-  const v = { 0: 0 };
-  circuit.nodeNames.forEach((name, k) => { v[name] = x[k]; });
-  return v;
+  // fromEntries creates real properties even for names such as "__proto__".
+  return Object.fromEntries([['0', 0], ...circuit.nodeNames.map((name, k) => [name, x[k]])]);
 }
 
 /**
@@ -14,16 +13,14 @@ export function nodeVoltages(circuit, x) {
  * `capacitorCurrent` supplies capacitor currents during a transient run.
  */
 export function elementCurrents(circuit, x, { time = 0, capacitorCurrent } = {}) {
-  const i = {};
-  for (const el of circuit.elements) {
+  return Object.fromEntries(circuit.elements.map((el) => {
     const vab = () => voltage(x, circuit.row(el.nodes[0])) - voltage(x, circuit.row(el.nodes[1]));
     switch (el.type) {
-      case 'R': i[el.name] = vab() / el.value; break;
-      case 'C': i[el.name] = capacitorCurrent ? capacitorCurrent(el) : 0; break;
-      case 'I': i[el.name] = valueAt(el.wave, time); break;
-      case 'D': i[el.name] = diode(vab(), diodeParams(el), GMIN).i; break;
-      default: i[el.name] = x[circuit.branchIndex.get(el.name)];
+      case 'R': return [el.name, vab() / el.value];
+      case 'C': return [el.name, capacitorCurrent ? capacitorCurrent(el) : 0];
+      case 'I': return [el.name, valueAt(el.wave, time)];
+      case 'D': return [el.name, diode(vab(), diodeParams(el), GMIN).i];
+      default: return [el.name, x[circuit.branchIndex.get(el.name)]];
     }
-  }
-  return i;
+  }));
 }
