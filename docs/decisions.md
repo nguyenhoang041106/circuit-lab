@@ -18,3 +18,10 @@ Each entry says what was chosen and why. Newest entries are at the bottom.
 - **Op-amp model:** high finite gain, an optional single pole set by the gain-bandwidth product, then a hard clip at the two supply rails. The stored state is the clipped output, so it cannot wind up beyond the rails. There is no slew-rate limit, offset, bias current or output resistance.
 - **Rejected op-amp model:** a `tanh` limit applied *before* the pole. It is smooth, but it caps the drive on the pole at the rail voltage, so the output of a comparator would move at about 1.5 V/ms instead of several V/µs. Caught while writing the transient solver, before release.
 - **Rails that are not symmetric** put the zero-input output halfway between them.
+
+## Drawing
+
+- **Parts sit on an integer grid; wires are straight segments.** A pin or a wire end that touches the middle of another wire connects to it. Two wires that only cross do not.
+- **A probe is a named point.** Probes with the same name join their nets, so long wires are optional.
+- **Value entry is case sensitive: `M` is mega and `m` is milli.** SPICE ignores case and reads `M` as milli, which surprises people. The netlist export writes plain numbers, so nothing is ambiguous there.
+- **Saved drawings and share links are treated as untrusted input** and every field is checked before use.
