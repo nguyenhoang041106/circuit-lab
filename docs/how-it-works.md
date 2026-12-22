@@ -40,10 +40,13 @@ The Ebers-Moll model: two diode-like junctions (base-emitter and base-collector)
 A capacitor obeys i = C·dv/dt. Over a small step h the derivative is approximated, which turns the capacitor into a resistor plus a current source that remembers the last step. An inductor is handled the same way. So each time step is just another solve.
 
 Two approximations are used:
-- **Backward Euler** looks only at the previous point. It is very stable but blurs oscillations.
+- **Backward Euler** uses the slope at the new point only (it is an implicit method). It is very stable but damps oscillations.
 - **Trapezoidal** averages the slope at both ends. It is far more accurate, but can ring after a sharp edge.
 
-So the solver takes two Euler steps after the start or after any corner of a source, then switches to trapezoidal. The **step size adapts**: it estimates the error from the last few points, shortens the step where the curve bends and lengthens it where the curve is straight. It also lands exactly on each corner of a pulse, and shortens the step where any node voltage turns sharply (a clipping transistor has no capacitor on its collector to reveal that).
+So the solver takes two Euler steps after the start, after any corner of a source and after a switching event makes a step ring, then switches to trapezoidal. The **step size adapts**: it estimates the error from the last few points, shortens the step where the curve bends and lengthens it where the curve is straight. It also lands exactly on each corner of a pulse, and shortens the step where any node voltage turns sharply (a clipping transistor has no capacitor on its collector to reveal that).
+
+## Instant jumps
+An astable multivibrator or a comparator with feedback does not move smoothly from one state to the other: with ideal parts it jumps, and no time step is short enough to follow it. When shortening the step stops helping, the solver puts a very small capacitance (1 pF, more if needed) on every node until the jump is over. Real circuits have such stray capacitance, which is why they can make the jump. An op-amp with unlimited bandwidth is also restarted from its supply rails if Newton lands on a balance point that no real circuit would stay at.
 
 ## Frequency: AC analysis
 First find the DC operating point. Replace each diode by its slope there, its "small-signal resistance" Vt/I. Then, for a sine of angular frequency ω, a capacitor has admittance jωC and an inductor impedance jωL. Solve the same matrix once per frequency with complex numbers. The size of the answer is the gain and its angle is the phase.
@@ -65,11 +68,14 @@ Output = gain × (V+ - V-), delayed by one low-pass pole set by the gain-bandwid
 - Parts are ideal: no tolerance, temperature drift, parasitics or breakdown. There are no MOSFETs or zener diodes, and transistors have no capacitances.
 - The matrix is dense, so the time per solve grows with the cube of the circuit size. That is fine for hand-drawn circuits and wrong for thousands of nodes.
 - Very fast edges with very long runs are refused after 200,000 points.
+- Extreme values lose accuracy. Every node has a 1 pS leak to ground, which shows in resistances above about 1 GΩ, and vanishingly small resistances are lost to rounding.
+- A perfectly symmetric circuit, such as a two-transistor latch, can stay at its balance point. A real one would fall to one side.
+- A pin placed directly on another wire connects to it. The editor says so when a move changes which pins are connected.
 
 ## Likely interview questions
 
 **Why modified nodal analysis rather than plain nodal analysis or mesh analysis?**
-Plain nodal analysis cannot express an ideal voltage source. Mesh analysis needs the loops found first and assumes a planar circuit. MNA works for any topology and each part fills in the matrix independently.
+Plain nodal analysis has no direct way to write an ideal voltage source; its two nodes have to be merged into a "supernode" by special handling. Mesh analysis needs the loops found first and assumes a planar circuit. MNA works for any topology and each part fills in the matrix independently.
 
 **What makes the matrix singular?**
 A loop made only of voltage-fixing parts (two sources in parallel), a node with no path to ground, or no ground at all. The first is detected and reported by name; the second is handled by a 1 pS leak to ground with a warning; the third is refused.
@@ -78,18 +84,21 @@ A loop made only of voltage-fixing parts (two sources in parallel), a node with 
 The exponential makes a linear step overshoot enormously. Limit the junction voltage step, and if needed use gmin, source or gain stepping.
 
 **Why trapezoidal and not backward Euler everywhere?**
-Euler loses energy: an ideal LC circuit would die away on screen. Trapezoidal keeps the amplitude. Euler is still used just after sharp edges, where trapezoidal can ring.
+Euler loses energy: an ideal LC circuit would die away on screen. Trapezoidal keeps the amplitude. Euler is still used just after sharp edges and switching events, where trapezoidal can ring.
 
 **How is the time step chosen?**
-From the estimated local truncation error, using divided differences of the last few capacitor voltages and inductor currents. A step with too much error is thrown away and retried smaller.
+From the estimated local truncation error, using divided differences of the last few capacitor voltages, inductor currents and op-amp pole states. Circuits with diodes, transistors or op-amps also check that no node voltage has left its straight-line prediction by too much. A step with too much error is thrown away and retried smaller.
 
 **How do you know the answers are right?**
 Hand-derived closed forms, bisection for the diode, Kirchhoff and energy checks, and comparison with ngspice on thousands of random circuits. See `verification.md`. The ngspice comparison shows the equations are solved correctly, not that the part models match real parts.
 
-**What was the hardest bug?**
+**Describe a hard bug in this project.**
 Random testing against ngspice found a transistor circuit that was 1.9% off, although with a tiny time step it agreed. The step size was chosen from capacitors and inductors only, so a node that bent sharply through a transistor was sampled too coarsely. The fix also watches how far each node voltage strays from a straight-line prediction.
 
-**What was another bug you caught, and how?**
+**How did switching circuits break the solver?**
+At 100 V with picosecond steps, a capacitor becomes an enormous conductance and the source current is the small difference of large numbers. Rounding noise alone was larger than the convergence tolerance, so Newton appeared never to converge. The test for branch currents now allows for the rounding that the matrix itself implies, up to 1 µA.
+
+**What other bugs did testing find?**
 The first op-amp model limited the signal before the pole. It was smooth, but it made a comparator move at about 1.5 V/ms instead of several volts per microsecond. Another: an LC circuit drifted slightly more than the test allowed, fixed by tightening the step-size tolerance.
 
 **What would you add next?**

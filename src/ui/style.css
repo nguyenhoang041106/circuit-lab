@@ -129,7 +129,7 @@ summary { cursor: pointer; color: var(--accent); }
   .field { grid-template-columns: 96px minmax(0, 1fr); }
 }
 
-/* Phone: one column that scrolls; the drawing stays large and the tools sit under it. */
+/* Phone: one column that scrolls; the drawing stays large and every tool sits under it. */
 @media (max-width: 760px) {
   html, body { height: auto; }
   header { padding: 8px; gap: 6px 8px; }
@@ -139,8 +139,9 @@ summary { cursor: pointer; color: var(--accent); }
   .file-actions button { flex: 0 0 auto; padding-inline: 8px; white-space: nowrap; }
   main { display: flex; flex-direction: column; }
   #stage { order: 1; height: 58vh; min-height: 340px; }
-  #tools { order: 2; flex-direction: row; overflow-x: auto; border-right: 0; border-block: 1px solid var(--line); }
-  #tools button { min-width: 62px; }
+  #tools { order: 2; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); overflow: visible; border-right: 0; border-block: 1px solid var(--line); }
+  #tools button { min-width: 0; padding-inline: 0; font-size: 11px; }
+  #tools svg { max-width: 100%; }
   #side { order: 3; overflow: visible; border-left: 0; }
   #results { order: 4; overflow: visible; }
   button, select, input:not([type="checkbox"]) { min-height: 40px; }

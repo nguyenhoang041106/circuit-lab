@@ -32,3 +32,14 @@ Each entry says what was chosen and why. Newest entries are at the bottom.
 - **One "Transistor" part with an NPN/PNP setting**, not two toolbar buttons, to keep the toolbar short on a phone.
 - **The time step also watches node voltages** in circuits with diodes, transistors or op-amps. Capacitor and inductor error estimates miss a sharp knee on a node that stores nothing.
 - **Without an AC amplitude, the frequency sweep drives a source with a waveform before a DC source**, so a supply is not mistaken for the signal.
+
+## After an independent review
+
+- **Moving, rotating and flipping keep connections.** The first version stretched wires along straight lines, which often ran them through other pins and shorted them without saying so. `src/schematic/route.js` now finds a route on the grid that avoids other nets (a shortest-path search with a penalty for turns and for crossing a symbol). If a part is put where a pin lands on another wire, the pins do connect, because that is what was drawn, and the editor says so.
+- **A two-pin part dropped on a straight wire goes in series.** Before, the wire stayed underneath and shorted the part.
+- **A drawing opened from a link can be undone** back to the saved one, so a link never destroys work.
+- **Unstable balance points are rejected** for op-amps with unlimited bandwidth, and Newton is retried from the supply rails.
+- **A trapezoidal step that rings is taken again with backward Euler.**
+- **Stray capacitance only as a last resort:** 1 pF on every node, raised tenfold up to 1 nF if a jump is still too quick, removed once the steps are large again. The alternative, permanent parasitics, would change the results of every ordinary circuit.
+- **A zero start takes two very short instants.** A capacitor straight across a source charges as an impulse in the first one; the second gives the finite currents to plot at t = 0.
+- **The current convergence test allows for rounding noise,** estimated from the node equations and capped at 1 µA. A looser fixed tolerance would have failed again at a higher voltage.

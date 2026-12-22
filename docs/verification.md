@@ -83,7 +83,7 @@ With feedback fraction β = R2/(R1 + R2) = ½ the capacitor swings between ±β�
 
 ## ngspice cross-check
 
-`npm run spice` exports the same element list to a SPICE netlist, runs ngspice and compares. Fixed circuits cover diodes, op-amps, inductors, pulses and saturation; random circuits cover combinations nobody would think to write down (seeded, so a failure can be repeated).
+`npm run spice` exports the same element list to a SPICE netlist, runs ngspice and compares. Fixed circuits cover diodes, op-amps, inductors, pulses, saturation and switching (a supply filter, an astable and a transistor driving an inductor from 100 V); random circuits cover combinations nobody would think to write down (seeded, so a failure can be repeated).
 
 The longest run made on 23 December 2026 was `DC_CASES=2000 AC_CASES=600 TRAN_CASES=300 npm run spice`, with each random family run with and without transistors. All passed; the worst differences, relative to the signal's size, were:
 
@@ -97,11 +97,15 @@ An earlier version of that run failed on one transistor circuit (seed 7037, 1.9%
 
 The op-amp is exported to ngspice as a behavioural source built from the same equations, so this check confirms that the op-amp model is **solved** correctly. It does not show that the model is a good description of a real op-amp.
 
-Between two computed points the plot draws a straight line. At a very sharp knee that line can be up to about 0.5% of the swing from the true curve, even when the points themselves are much closer.
+Between two computed points the plot draws a straight line, so a very sharp knee is slightly rounded or cornered. At a near-instantaneous edge the two simulators place the edge at slightly different times (within 1/200 of a period in the 100 V chopper test), so there a point-by-point difference can be most of the swing; that test compares edge times instead.
 
 ## Checking the checks
 Two deliberate mistakes were put in, seen to fail, and removed: flipping the sign of ω in the AC solver failed 3 tests; changing the diode's ideality factor on one side only failed 4 ngspice comparisons.
 
+Tests added for the faults found by review were checked the same way: reversing the capacitor current, removing the step-size control, removing the Euler restart after a corner, removing the phase unwrapping and removing a solver fallback each made a test fail.
+
 ## Not checked
 - No measurement on real hardware.
+- Very large circuits.
+- The GitHub workflows, which have never run.
 - Browsers other than Chrome, and a physical phone (touch was tested with Chrome's touch emulation).

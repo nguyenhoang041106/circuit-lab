@@ -340,6 +340,14 @@ await check('phone: no sideways scrolling in any analysis', phone, async (page) 
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'matrix');
 });
 
+await check('phone: every drawing tool is on screen without scrolling the toolbar', phone, async (page) => {
+  const off = await page.$$eval('#tools button', (buttons) => buttons.filter((b) => {
+    const box = b.getBoundingClientRect();
+    return box.left < 0 || box.right > window.innerWidth + 0.5 || b.scrollWidth > b.clientWidth;
+  }).map((b) => b.dataset.tool));
+  assert.deepEqual(off, []);
+});
+
 await check('phone: build a circuit with taps and finger drags', phone, async (page) => {
   await page.click('#new');
   const place = async (id, point) => { await page.tap(`#tools button[data-tool="${id}"]`); await page.locator('#stage').scrollIntoViewIfNeeded(); await tap(page, point); };
