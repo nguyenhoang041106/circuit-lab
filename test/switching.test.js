@@ -231,3 +231,13 @@ test('a step source starts from its first level however long the run is', () => 
   assert.ok(Math.abs(v.a[0]) < 1e-4, `v(a) starts at ${v.a[0]} V`);
   assert.ok(Math.abs(v.a.at(-1) - 5) < 1e-9);
 });
+
+test('stray capacitance does not show in a circuit with picofarad capacitors', () => {
+  const c = 22e-12, rb = 470e3;
+  const { t, v } = solveTransient([V('VCC', 'vcc', '0', 5), R('Rc1', 'vcc', 'c1', 1e4), R('Rc2', 'vcc', 'c2', 1e4),
+    R('Rb1', 'vcc', 'b1', rb), R('Rb2', 'vcc', 'b2', rb), C('C1', 'c1', 'b2', c), C('C2', 'c2', 'b1', c, 0.5),
+    Q('Q1', 'c1', 'b1', '0'), Q('Q2', 'c2', 'b2', '0')], { tstop: 8 * 1.38 * rb * c, start: 'zero' });
+  const period = periodOf(t, v.c1.map((value) => value - 2.5));
+  // 14.778 us is what ngspice 42 gives for this circuit.
+  assert.ok(Math.abs(period - 14.778e-6) < 0.005 * 14.778e-6, `period ${period}`);
+});

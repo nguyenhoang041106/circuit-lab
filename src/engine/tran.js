@@ -16,6 +16,7 @@ const BEND = 0.005;
 // Added to every node, in farads, only to get through an instantaneous snap
 // (an astable or a Schmitt trigger) that has no solution without it. A snap
 // takes about C / gm, so it is raised if that is still too quick to resolve.
+// It starts far below the smallest real capacitor, where it cannot show.
 const STRAY = 1e-12;
 const STRAY_MAX = 1e-9;
 
@@ -294,7 +295,9 @@ export function solveTransient(elements, options) {
   const nodePeaks = circuit.nodeNames.map((_, k) => Math.abs(x[k]));
   let previous = null; // the point before the current one, for bendRatio
   let snapping = false; // true while the stray capacitance is in the circuit
-  let capacitance = STRAY;
+  const smallest = circuit.elements.reduce((c, el) => (el.type === 'C' ? Math.min(c, el.value) : c), Infinity);
+  const leastStray = Math.min(STRAY, smallest * 1e-4);
+  let capacitance = leastStray;
 
   while (time < tstop) {
     let corner = tstop;
@@ -368,7 +371,7 @@ export function solveTransient(elements, options) {
     sinceCorner++;
     if (snapping && step > hmax * 1e-3) {
       snapping = false;
-      capacitance = STRAY;
+      capacitance = leastStray;
     }
     h = step * Math.min(2, Math.max(0.2, factor), bend > 0 ? Math.max(0.5, 0.9 / Math.sqrt(bend)) : 2);
     if (landing && time < tstop) {
