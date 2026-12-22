@@ -102,7 +102,9 @@ Between two computed points the plot draws a straight line, so a very sharp knee
 ## Checking the checks
 Two deliberate mistakes were put in, seen to fail, and removed: flipping the sign of ω in the AC solver failed 3 tests; changing the diode's ideality factor on one side only failed 4 ngspice comparisons.
 
-Tests added for the faults found by review were checked the same way: reversing the capacitor current, removing the step-size control, removing the Euler restart after a corner, removing the phase unwrapping and removing a solver fallback each made a test fail.
+A second review found further faults in the fixes themselves (placing parts on wires, several ideal op-amps in one drawing, stray capacitance against picofarad capacitors); each has a test that was seen to fail first.
+
+Tests added for the faults found by the first review were checked the same way: reversing the capacitor current, removing the step-size control, removing the Euler restart after a corner, removing the phase unwrapping and removing a solver fallback each made a test fail.
 
 ## Not checked
 - No measurement on real hardware.

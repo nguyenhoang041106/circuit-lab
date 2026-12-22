@@ -36,10 +36,10 @@ Each entry says what was chosen and why. Newest entries are at the bottom.
 ## After an independent review
 
 - **Moving, rotating and flipping keep connections.** The first version stretched wires along straight lines, which often ran them through other pins and shorted them without saying so. `src/schematic/route.js` now finds a route on the grid that avoids other nets (a shortest-path search with a penalty for turns and for crossing a symbol). If a part is put where a pin lands on another wire, the pins do connect, because that is what was drawn, and the editor says so.
-- **A two-pin part dropped on a straight wire goes in series.** Before, the wire stayed underneath and shorted the part.
+- **A two-pin part dropped on a straight wire goes in series,** also across the joint of two wires in line. Before, the wire stayed underneath and shorted the part. If something else joins the wire between the pins (a branch, a probe, a ground), the wire stays, because removing it would cut that off; the editor says at once that the part is shorted.
 - **A drawing opened from a link can be undone** back to the saved one, so a link never destroys work.
-- **Unstable balance points are rejected** for op-amps with unlimited bandwidth, and Newton is retried from the supply rails.
+- **Unstable balance points are rejected** for op-amps with unlimited bandwidth, and Newton is retried from the supply rails, changing as few op-amps as will do. Re-seeding all of them at once, the first attempt at this, flipped latched comparators in unrelated parts of a drawing.
 - **A trapezoidal step that rings is taken again with backward Euler.**
-- **Stray capacitance only as a last resort:** 1 pF on every node, raised tenfold up to 1 nF if a jump is still too quick, removed once the steps are large again. The alternative, permanent parasitics, would change the results of every ordinary circuit.
-- **A zero start takes two very short instants.** A capacitor straight across a source charges as an impulse in the first one; the second gives the finite currents to plot at t = 0.
+- **Stray capacitance only as a last resort:** 1 pF on every node, or a ten-thousandth of the smallest capacitor if that is less, raised tenfold up to 1 nF if a jump is still too quick, removed once the steps are large again. A fixed 1 pF put a 3% error into an oscillator built with 22 pF. Permanent parasitics would change the results of every ordinary circuit.
+- **A zero start takes two very short instants,** short enough that no source has begun to move. A capacitor straight across a source charges as an impulse in the first one; the second gives the finite currents to plot at t = 0.
 - **The current convergence test allows for rounding noise,** estimated from the node equations and capped at 1 µA. A looser fixed tolerance would have failed again at a higher voltage.

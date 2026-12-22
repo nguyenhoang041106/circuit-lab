@@ -46,7 +46,7 @@ Two approximations are used:
 So the solver takes two Euler steps after the start, after any corner of a source and after a switching event makes a step ring, then switches to trapezoidal. The **step size adapts**: it estimates the error from the last few points, shortens the step where the curve bends and lengthens it where the curve is straight. It also lands exactly on each corner of a pulse, and shortens the step where any node voltage turns sharply (a clipping transistor has no capacitor on its collector to reveal that).
 
 ## Instant jumps
-An astable multivibrator or a comparator with feedback does not move smoothly from one state to the other: with ideal parts it jumps, and no time step is short enough to follow it. When shortening the step stops helping, the solver puts a very small capacitance (1 pF, more if needed) on every node until the jump is over. Real circuits have such stray capacitance, which is why they can make the jump. An op-amp with unlimited bandwidth is also restarted from its supply rails if Newton lands on a balance point that no real circuit would stay at.
+An astable multivibrator or a comparator with feedback does not move smoothly from one state to the other: with ideal parts it jumps, and no time step is short enough to follow it. When shortening the step stops helping, the solver puts a very small capacitance on every node until the jump is over: 1 pF, or less when the circuit has capacitors small enough for that to show, and more if the jump is still too quick. Real circuits have such stray capacitance, which is why they can make the jump. An op-amp with unlimited bandwidth is also restarted from a supply rail if Newton lands on a balance point that no real circuit would stay at. Only the op-amps that need it are restarted, so one that is latched elsewhere keeps its state.
 
 ## Frequency: AC analysis
 First find the DC operating point. Replace each diode by its slope there, its "small-signal resistance" Vt/I. Then, for a sine of angular frequency ω, a capacitor has admittance jωC and an inductor impedance jωL. Solve the same matrix once per frequency with complex numbers. The size of the answer is the gain and its angle is the phase.
@@ -71,6 +71,7 @@ Output = gain × (V+ - V-), delayed by one low-pass pole set by the gain-bandwid
 - Extreme values lose accuracy. Every node has a 1 pS leak to ground, which shows in resistances above about 1 GΩ, and vanishingly small resistances are lost to rounding.
 - A perfectly symmetric circuit, such as a two-transistor latch, can stay at its balance point. A real one would fall to one side.
 - A pin placed directly on another wire connects to it. The editor says so when a move changes which pins are connected.
+- After many moves the automatic wiring can be untidy, for example running across a symbol. The connections stay right; redraw the wire if it reads badly.
 
 ## Likely interview questions
 
