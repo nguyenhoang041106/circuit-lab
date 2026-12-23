@@ -109,5 +109,5 @@ Tests added for the faults found by the first review were checked the same way: 
 ## Not checked
 - No measurement on real hardware.
 - Very large circuits.
-- The GitHub workflows, which have never run.
+- The Pages workflow, which has never run. (The test workflow passed on GitHub on 23 December 2026.)
 - Browsers other than Chrome, and a physical phone (touch was tested with Chrome's touch emulation).

@@ -8,7 +8,7 @@ Each entry says what was chosen and why. Newest entries are at the bottom.
 - **Static site.** It can be served by GitHub Pages or by the small server in `tools/`.
 - **The solver knows nothing about drawings.** `src/engine/` takes a list of elements and node names. `src/schematic/` turns a drawing into that list. `src/ui/` draws and handles input. Each layer is tested on its own.
 - **Dense LU with partial pivoting.** Hand-drawn circuits have tens of unknowns. A sparse solver would add code and no visible speed.
-- **GitHub repository `nguyenhoang041106/circuit-lab` was not reachable** (not found, or no access) on 23 December 2026, so everything is built in a local repository. Nothing was pushed.
+- **GitHub repository `nguyenhoang041106/circuit-lab` was not reachable** (not found, or no access) on 23 December 2026, so everything was built in a local repository. It was created later that morning and `main` was pushed, merging GitHub's initial commit instead of overwriting it.
 
 ## Modelling
 

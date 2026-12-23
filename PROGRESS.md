@@ -21,7 +21,7 @@
 - Very large and vanishingly small resistances lose accuracy (see the limits in `docs/how-it-works.md`).
 - After many moves the automatic wiring can cross a symbol; connections stay correct.
 - The changes made after the second review have been tested but not reviewed again.
-- The GitHub workflows in `.github/` have never run, because nothing has been pushed.
+- The test workflow passed on GitHub on 23 December 2026 (unit, ngspice and browser tests). The Pages workflow has never run.
 
 ## Next ideas
 MOSFETs, zener diodes, transistor capacitances, a sparse solver, op-amp slew rate.
