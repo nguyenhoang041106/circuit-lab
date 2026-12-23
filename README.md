@@ -2,6 +2,8 @@
 
 A circuit simulator that runs in the browser, built from scratch on modified nodal analysis. Draw resistors, capacitors, inductors, sources, diodes, transistors and op-amps, then look at the DC operating point, the response over time and the frequency response.
 
+**Try it:** https://nguyenhoang041106.github.io/circuit-lab/
+
 ![The bridge rectifier example](docs/images/bridge.png)
 
 ## Run it

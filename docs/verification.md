@@ -106,8 +106,11 @@ A second review found further faults in the fixes themselves (placing parts on w
 
 Tests added for the faults found by the first review were checked the same way: reversing the capacitor current, removing the step-size control, removing the Euler restart after a corner, removing the phase unwrapping and removing a solver fallback each made a test fail.
 
+## The published site
+
+On 23 December 2026 the published copy was opened in an embedded Chromium browser. All 13 examples were run through all five analyses. The only refusals were the expected two: the oscillator has no source, so it has no frequency response or DC sweep. At 375 pixels wide the page did not scroll sideways and every drawing tool was on screen. The test workflow also passed on GitHub that day.
+
 ## Not checked
 - No measurement on real hardware.
 - Very large circuits.
-- The Pages workflow, which has never run. (The test workflow passed on GitHub on 23 December 2026.)
-- Browsers other than Chrome, and a physical phone (touch was tested with Chrome's touch emulation).
+- Browsers not based on Chromium, and a physical phone (touch was tested with Chrome's touch emulation).
